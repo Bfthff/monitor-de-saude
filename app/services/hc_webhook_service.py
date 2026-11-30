@@ -109,10 +109,48 @@ def _resolve_interval_date(start_dt: datetime | None, end_dt: datetime | None, t
     return datetime.now(ZoneInfo(tz_name)).date()
 
 
+def _interval_key_and_flag(
+    day: date,
+    start_dt: datetime | None,
+    end_dt: datetime | None,
+) -> tuple[str, bool, float]:
+    """Gera chave idempotente; intervalos iniciados à 00:00:00 são cumulativos do dia."""
+    span_hours = 0.0
+    if start_dt is not None and end_dt is not None and end_dt > start_dt:
+        span_hours = round((end_dt - start_dt).total_seconds() / 3600.0, 2)
+
+    is_midnight_start = (
+        start_dt is not None
+        and start_dt.hour == 0
+        and start_dt.minute == 0
+        and start_dt.second == 0
+    )
+    if is_midnight_start or span_hours >= 20.0:
+        return f"{day.isoformat()}|DAILY_CUMULATIVE", True, span_hours
+
+    key = f"{start_dt.isoformat() if start_dt else 'na'}|{end_dt.isoformat() if end_dt else 'na'}"
+    return key, False, span_hours
+
+
+def _combine_interval_values(intervals: dict[str, dict[str, float | int | bool]]) -> float:
+    """Combina leituras cumulativas diárias (substituição) e sub-intervalos (soma)."""
+    cumulative_vals = [
+        float(v["val"])
+        for v in intervals.values()
+        if v.get("is_cumulative") or float(v.get("span_hours", 0)) >= 20.0
+    ]
+    sub_vals = [
+        float(v["val"])
+        for v in intervals.values()
+        if not v.get("is_cumulative") and float(v.get("span_hours", 0)) < 20.0
+    ]
+    return max(max(cumulative_vals, default=0.0), sum(sub_vals))
+
+
 def _extract_distance_by_date(payload: dict[str, Any], tz_name: str) -> dict[date, float]:
-    """Agrega distância em km por data local."""
+    """Agrega distância em km por data local sem somar intervalos cumulativos em dobro."""
     items = _extract_metric_list(payload, ("distance", "distances", "Distance"))
-    by_date_intervals: dict[date, dict[str, float]] = defaultdict(dict)
+    by_date_intervals: dict[date, dict[str, dict[str, float | bool]]] = defaultdict(dict)
 
     for item in items:
         km_val = _get_field(item, "km", "distance_km", "inKilometers")
@@ -131,14 +169,18 @@ def _extract_distance_by_date(payload: dict[str, Any], tz_name: str) -> dict[dat
         start_dt = _parse_ts_local(_get_field(item, "start_time", "startTime", "time"), tz_name)
         end_dt = _parse_ts_local(_get_field(item, "end_time", "endTime"), tz_name) or start_dt
         day = _resolve_interval_date(start_dt, end_dt, tz_name)
-        key = f"{start_dt.isoformat() if start_dt else 'na'}|{end_dt.isoformat() if end_dt else 'na'}"
-        by_date_intervals[day][key] = km_num
+        key, is_cum, span_hours = _interval_key_and_flag(day, start_dt, end_dt)
+        by_date_intervals[day][key] = {
+            "val": km_num,
+            "is_cumulative": is_cum,
+            "span_hours": span_hours,
+        }
 
-    return {day: round(sum(vals.values()), 2) for day, vals in by_date_intervals.items()}
+    return {day: round(_combine_interval_values(vals), 2) for day, vals in by_date_intervals.items()}
 
 
 def _extract_calories_by_date(payload: dict[str, Any], tz_name: str) -> dict[date, float]:
-    """Agrega calorias gastas (kcal) por data local."""
+    """Agrega calorias gastas (kcal) por data local sem somar intervalos cumulativos em dobro."""
     items = _extract_metric_list(
         payload,
         (
@@ -149,7 +191,7 @@ def _extract_calories_by_date(payload: dict[str, Any], tz_name: str) -> dict[dat
             "calories",
         ),
     )
-    by_date_intervals: dict[date, dict[str, float]] = defaultdict(dict)
+    by_date_intervals: dict[date, dict[str, dict[str, float | bool]]] = defaultdict(dict)
 
     for item in items:
         kcal_val = _get_field(item, "kcal", "calories", "energy_kcal", "inKilocalories", "energy", "value")
@@ -163,10 +205,14 @@ def _extract_calories_by_date(payload: dict[str, Any], tz_name: str) -> dict[dat
         start_dt = _parse_ts_local(_get_field(item, "start_time", "startTime", "time"), tz_name)
         end_dt = _parse_ts_local(_get_field(item, "end_time", "endTime"), tz_name) or start_dt
         day = _resolve_interval_date(start_dt, end_dt, tz_name)
-        key = f"{start_dt.isoformat() if start_dt else 'na'}|{end_dt.isoformat() if end_dt else 'na'}"
-        by_date_intervals[day][key] = kcal_num
+        key, is_cum, span_hours = _interval_key_and_flag(day, start_dt, end_dt)
+        by_date_intervals[day][key] = {
+            "val": kcal_num,
+            "is_cumulative": is_cum,
+            "span_hours": span_hours,
+        }
 
-    return {day: round(sum(vals.values()), 1) for day, vals in by_date_intervals.items()}
+    return {day: round(_combine_interval_values(vals), 1) for day, vals in by_date_intervals.items()}
 
 
 def _extract_resting_hr_by_date(payload: dict[str, Any], tz_name: str) -> dict[date, float]:
@@ -233,7 +279,7 @@ def _sync_steps_from_payload(
     distance_by_date = _extract_distance_by_date(payload, tz_name)
     calories_by_date = _extract_calories_by_date(payload, tz_name)
 
-    grouped: dict[date, dict[str, dict[str, float | int]]] = defaultdict(dict)
+    grouped: dict[date, dict[str, dict[str, float | int | bool]]] = defaultdict(dict)
     for item in step_items:
         raw_count = _get_field(item, "count", "steps", "steps_count", "value")
         if raw_count is None:
@@ -246,17 +292,17 @@ def _sync_steps_from_payload(
         end_dt = _parse_ts_local(_get_field(item, "end_time", "endTime"), tz_name) or start_dt
         step_day = _resolve_interval_date(start_dt, end_dt, tz_name)
 
-        span_hours = 0.0
-        if start_dt is not None and end_dt is not None and end_dt > start_dt:
-            span_hours = round((end_dt - start_dt).total_seconds() / 3600.0, 2)
-
-        key = f"{start_dt.isoformat() if start_dt else 'na'}|{end_dt.isoformat() if end_dt else 'na'}"
-        grouped[step_day][key] = {"count": count_int, "span_hours": span_hours}
+        key, is_cumulative, span_hours = _interval_key_and_flag(step_day, start_dt, end_dt)
+        grouped[step_day][key] = {
+            "count": count_int,
+            "span_hours": span_hours,
+            "is_cumulative": is_cumulative,
+        }
 
     updated_dates: list[str] = []
     for step_day, new_intervals in sorted(grouped.items()):
         existing = get_steps_log_by_date(db, step_day)
-        merged_intervals: dict[str, dict[str, float | int]] = {}
+        merged_intervals: dict[str, dict[str, float | int | bool]] = {}
         if existing is not None and existing.raw_payload:
             try:
                 prev_raw = json.loads(existing.raw_payload)
@@ -267,13 +313,17 @@ def _sync_steps_from_payload(
 
         merged_intervals.update(new_intervals)
 
-        full_day_counts = [
-            int(v["count"]) for v in merged_intervals.values() if float(v.get("span_hours", 0)) >= 20.0
+        cumulative_counts = [
+            int(v["count"])
+            for v in merged_intervals.values()
+            if v.get("is_cumulative") or float(v.get("span_hours", 0)) >= 20.0
         ]
         sub_counts = [
-            int(v["count"]) for v in merged_intervals.values() if float(v.get("span_hours", 0)) < 20.0
+            int(v["count"])
+            for v in merged_intervals.values()
+            if not v.get("is_cumulative") and float(v.get("span_hours", 0)) < 20.0
         ]
-        total_steps = max(max(full_day_counts, default=0), sum(sub_counts))
+        total_steps = max(max(cumulative_counts, default=0), sum(sub_counts))
         if total_steps <= 0:
             continue
 

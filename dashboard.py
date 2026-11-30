@@ -746,7 +746,7 @@ def plot_env_health_scatter(
 # --- Sidebar ---
 with st.sidebar:
     st.title("🏃 Monitor Fit")
-    st.caption("v1.1.1 — Passos, Sono, Clima & HC Webhook")
+    st.caption("v1.1.2 — Passos, Sono, Clima & Nuvem 24/7")
 
     target_steps = st.slider(
         "Meta diária de passos",
@@ -789,14 +789,15 @@ with st.sidebar:
     )
     st.divider()
     st.markdown(
-        "**Versão v1.1.1**\n"
+        "**Versão v1.1.2**\n"
         "- ✅ **v1.0.0**: Passos Diários (ACWR), Sono & Webhook Android\n"
         "- ✅ **v1.1.0**: Clima & Qualidade do Ar automáticos (Open-Meteo)\n"
-        "- ✅ **v1.1.1**: Receptor automático **HC Webhook** (Samsung Health → Health Connect)\n"
+        "- ✅ **v1.1.1**: Receptor automático **HC Webhook**\n"
+        "- ✅ **v1.1.2**: Deploy Nuvem (Postgres + Sync Clima 24/7 + Correção Cumulativa)\n"
         "- 🔜 **v1.2.0**: Check-in de Estresse, Hooper & Tags"
     )
 
-st.title("Monitor de Desempenho & Saúde — v1.1.1")
+st.title("Monitor de Desempenho & Saúde — v1.1.2")
 
 tab_steps, tab_relation, tab_weather, tab_sleep, tab_import, tab_mobile = st.tabs(
     [
@@ -1338,37 +1339,49 @@ with tab_import:
 # --- Aba 6: Conectar Celular Android (HC Webhook & Passos Reais) ---
 with tab_mobile:
     st.subheader("Sincronização Automática via HC Webhook (Galaxy Fit2 → Health Connect)")
-    lan_ip = get_local_lan_ip()
-    hc_webhook_url = f"http://{lan_ip}:8000/api/v1/webhooks/hc-webhook"
-    dashboard_mobile_url = f"http://{lan_ip}:8501"
-    steps_api_url = f"http://{lan_ip}:8000/api/v1/steps"
-    steps_quick_url = f"http://{lan_ip}:8000/api/v1/steps/quick?steps=8500"
+    is_cloud = bool(settings.PUBLIC_API_URL)
+    if is_cloud:
+        api_base = settings.PUBLIC_API_URL
+        dashboard_mobile_url = "Acesse este mesmo link do Dashboard no navegador do celular"
+    else:
+        lan_ip = get_local_lan_ip()
+        api_base = f"http://{lan_ip}:8000"
+        dashboard_mobile_url = f"http://{lan_ip}:8501"
+
+    key_suffix = f"?api_key={settings.WEBHOOK_API_KEY}" if settings.WEBHOOK_API_KEY else ""
+    hc_webhook_url = f"{api_base}/api/v1/webhooks/hc-webhook{key_suffix}"
+    steps_api_url = f"{api_base}/api/v1/steps"
+    steps_quick_url = f"{api_base}/api/v1/steps/quick?steps=8500"
 
     st.markdown("**1. Cole esta URL no aplicativo HC Webhook no seu Android:**")
     st.code(hc_webhook_url, language="text")
 
     if settings.WEBHOOK_API_KEY:
-        st.info("`WEBHOOK_API_KEY` configurada no `.env`: adicione o header `X-API-Key` no HC Webhook.")
+        st.info(
+            "`WEBHOOK_API_KEY` está ativa! A URL acima já inclui `?api_key=...` (ou, se preferir, "
+            "use a URL sem `?api_key=` enviando o header `X-API-Key`)."
+        )
     else:
-        st.caption("Modo local aberto (`WEBHOOK_API_KEY` vazia no `.env`). Não precisa configurar header de senha.")
+        st.caption("Modo aberto (`WEBHOOK_API_KEY` vazia). Não precisa configurar header de senha.")
 
     st.markdown(
         """
         ### Passo a passo no celular (Galaxy Fit2 + Samsung Health)
         1. **Samsung Health → Configurações → Health Connect:** ative a sincronização e permita **Passos**, **Sono**, **Frequência Cardíaca**, **Distância** e **Calorias**.
-        2. **Configurações do Android → Apps → Samsung Health → Bateria → Sem restrições** *(para o Android não congelar o sync em segundo plano)*.
+        2. **Configurações do Android → Apps → Samsung Health e HC Webhook → Bateria → Sem restrições** *(para o Android não congelar o sync em segundo plano)*.
         3. **No app HC Webhook:**
            - Conceda permissão de leitura no **Health Connect** para *Steps*, *Sleep*, *Heart Rate*, *Resting Heart Rate*, *Distance* e *Total Calories Burned*.
-           - Cole a URL acima (`.../api/v1/webhooks/hc-webhook`) no campo de Webhook URL.
-           - Toque em **Sync Now** (ou teste o envio) e confira abaixo em **📡 Últimos Webhooks Recebidos**.
+           - Cole a URL acima no campo de Webhook URL e ative o envio agendado (ex: a cada 1h ou 2h).
+           - Toque em **Sync Now** e confira abaixo em **📡 Últimos Webhooks Recebidos**.
         """
     )
 
-    st.warning(
-        "**Dica de rede (Windows Firewall):** Se o app der *timeout* ou erro de conexão pelo Wi-Fi, "
-        "libere a porta TCP `8000` na rede privada do Windows (PowerShell como Administrador): "
-        "`New-NetFirewallRule -DisplayName 'MonitorFit-API-8000' -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow`"
-    )
+    if not is_cloud:
+        st.warning(
+            "**Dica de rede local (Windows Firewall):** Se o app der *timeout* pelo Wi-Fi, "
+            "libere a porta TCP `8000` no Windows (PowerShell como Administrador): "
+            "`New-NetFirewallRule -DisplayName 'MonitorFit-API-8000' -Direction Inbound -Protocol TCP -LocalPort 8000 -Profile Any -Action Allow`"
+        )
 
     sample_hc_payload = {
         "timestamp": f"{today_local}T09:00:00-03:00",

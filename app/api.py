@@ -1,8 +1,10 @@
 """API HTTP (Webhook) em FastAPI para coleta e consulta dos dados de sono."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import date
 import hmac
+import logging
 from typing import Any
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
@@ -10,7 +12,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db, init_db
+from app.database import SessionLocal, get_db, init_db
 from app.schemas import (
     SleepBatchIn,
     SleepIn,
@@ -56,32 +58,68 @@ from app.services.hc_webhook_service import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
+def _sync_weather_once() -> None:
+    """Executa sincronização rápida de clima em sessão isolada."""
+    with SessionLocal() as db:
+        sync_weather_from_open_meteo(db, days=3)
+
+
+async def _auto_weather_sync_loop(interval_hours: int) -> None:
+    """Agenda sincronização periódica de clima em background na nuvem."""
+    interval_seconds = max(1, interval_hours) * 3600
+    while True:
+        try:
+            await asyncio.to_thread(_sync_weather_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Sincronização automática de clima falhou: %s", exc)
+        await asyncio.sleep(interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Inicializa as tabelas do banco no startup da API."""
+    """Inicializa as tabelas do banco e inicia sync periódico se configurado."""
     init_db()
-    yield
+    weather_task: asyncio.Task | None = None
+    sync_hours = get_settings().AUTO_WEATHER_SYNC_HOURS
+    if sync_hours > 0:
+        weather_task = asyncio.create_task(_auto_weather_sync_loop(sync_hours))
+    try:
+        yield
+    finally:
+        if weather_task is not None:
+            weather_task.cancel()
+            try:
+                await weather_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
-    title="Monitor de Desempenho & Saúde - API v1.1.1",
+    title="Monitor de Desempenho & Saúde - API v1.1.2",
     description="Webhook HTTP e API REST para Passos, Sono, Clima/Qualidade do Ar e HC Webhook Android.",
-    version="1.1.1",
+    version="1.1.2",
     lifespan=lifespan,
 )
 
 
 def verify_api_key(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    api_key: str | None = Query(default=None),
 ) -> None:
-    """Valida X-API-Key quando WEBHOOK_API_KEY estiver configurada no ambiente."""
+    """Valida X-API-Key ou query param api_key quando WEBHOOK_API_KEY estiver configurada."""
     expected_key = get_settings().WEBHOOK_API_KEY
     if not expected_key:
         return
-    if not x_api_key or not hmac.compare_digest(x_api_key, expected_key):
+    provided_key = x_api_key or api_key
+    if not provided_key or not hmac.compare_digest(provided_key, expected_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="API key inválida ou ausente no header X-API-Key.",
+            detail="API key inválida ou ausente (header X-API-Key ou query ?api_key=).",
         )
 
 
@@ -94,7 +132,7 @@ def root_redirect() -> RedirectResponse:
 @app.get("/health")
 def health_check() -> dict:
     """Verifica disponibilidade da API e módulos ativos."""
-    return {"status": "ok", "version": "1.1.1", "modules": ["sleep", "steps", "weather", "hc_webhook"]}
+    return {"status": "ok", "version": "1.1.2", "modules": ["sleep", "steps", "weather", "hc_webhook"]}
 
 
 @app.post(

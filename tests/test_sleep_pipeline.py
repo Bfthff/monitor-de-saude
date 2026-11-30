@@ -61,7 +61,7 @@ def test_health_endpoint(test_client):
     assert resp.status_code == 200
     assert resp.json() == {
         "status": "ok",
-        "version": "1.1.1",
+        "version": "1.1.2",
         "modules": ["sleep", "steps", "weather", "hc_webhook"],
     }
 

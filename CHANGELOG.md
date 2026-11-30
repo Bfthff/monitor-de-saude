@@ -2,6 +2,15 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.2] - 2026-11-30
+### Adicionado e Corrigido
+- **Pronto para Nuvem 24/7 (Railway + PostgreSQL)**:
+  - Adicionado `psycopg2-binary` em `requirements.txt` e `pool_pre_ping=True` para conexões PostgreSQL gerenciadas em `app/database.py`.
+  - Novas variáveis de ambiente: `PUBLIC_API_URL` (exibida no Dashboard na nuvem) e `AUTO_WEATHER_SYNC_HOURS` (sincronização automática periódica do clima em background no `lifespan` da API).
+  - `verify_api_key` agora aceita tanto o header `X-API-Key` quanto `?api_key=` na URL para facilitar a proteção do endpoint no **HC Webhook**.
+- **Correção de Passos Cumulativos (`00:00:00 → agora`)**:
+  - Leituras do HC Webhook ancoradas à meia-noite (`DAILY_CUMULATIVE`) passam a substituir a leitura anterior do mesmo dia em vez de somar em dobro a cada sincronização horária.
+
 ## [v1.1.1] - 2026-11-30
 ### Adicionado
 - **Integração Automática com HC Webhook (Android / Health Connect)** (`app/services/hc_webhook_service.py`, tabela `webhook_events`):

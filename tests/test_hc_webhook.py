@@ -224,3 +224,60 @@ def test_hc_webhook_empty_ping_returns_200_and_logs(hc_client):
     assert len(logs) == 1
     assert logs[0]["status"] == "ignored"
     assert logs[0]["source"] == "hc_webhook"
+
+
+def test_hc_webhook_cumulative_midnight_steps_do_not_double_count(hc_client):
+    # Simula payload real do HC Webhook v1.9.33: 00:00:00 -> hora atual
+    payload_15h = {
+        "steps": [
+            {
+                "count": 3608,
+                "start_time": "2026-11-30T00:00:00-03:00",
+                "end_time": "2026-11-30T15:42:01-03:00",
+            }
+        ],
+        "distance": [
+            {
+                "meters": 1523.3,
+                "start_time": "2026-11-30T00:00:00-03:00",
+                "end_time": "2026-11-30T15:42:01-03:00",
+            }
+        ],
+    }
+    payload_17h = {
+        "steps": [
+            {
+                "count": 4500,
+                "start_time": "2026-11-30T00:00:00-03:00",
+                "end_time": "2026-11-30T17:00:00-03:00",
+            }
+        ],
+        "distance": [
+            {
+                "meters": 2100.0,
+                "start_time": "2026-11-30T00:00:00-03:00",
+                "end_time": "2026-11-30T17:00:00-03:00",
+            }
+        ],
+    }
+
+    assert hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_15h).status_code == 200
+    assert hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_17h).status_code == 200
+
+    steps = hc_client.get("/api/v1/steps").json()
+    assert len(steps) == 1
+    assert steps[0]["steps_count"] == 4500
+    assert steps[0]["distance_km"] == 2.1
+
+
+def test_hc_webhook_query_param_api_key_auth(hc_client, monkeypatch):
+    monkeypatch.setenv("WEBHOOK_API_KEY", "chave-nuvem-123")
+
+    unauth = hc_client.post("/api/v1/webhooks/hc-webhook", json={"ping": True})
+    assert unauth.status_code == 401
+
+    wrong = hc_client.post("/api/v1/webhooks/hc-webhook?api_key=errada", json={"ping": True})
+    assert wrong.status_code == 401
+
+    ok = hc_client.post("/api/v1/webhooks/hc-webhook?api_key=chave-nuvem-123", json={"ping": True})
+    assert ok.status_code == 200
