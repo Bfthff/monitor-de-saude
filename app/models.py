@@ -112,3 +112,20 @@ class DailyWeatherLog(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False
     )
+
+
+class WebhookEventLog(Base):
+    """Auditoria de payloads recebidos pelo webhook do celular (HC Webhook)."""
+
+    __tablename__ = "webhook_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utc_now_naive, nullable=False, index=True
+    )
+    source: Mapped[str] = mapped_column(String(50), default="hc_webhook", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="ok", nullable=False)
+    steps_synced: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sleep_synced: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    summary: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)

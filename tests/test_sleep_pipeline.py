@@ -59,7 +59,11 @@ def test_health_endpoint(test_client):
     client, _ = test_client
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "version": "1.1.0", "modules": ["sleep", "steps", "weather"]}
+    assert resp.json() == {
+        "status": "ok",
+        "version": "1.1.1",
+        "modules": ["sleep", "steps", "weather", "hc_webhook"],
+    }
 
 
 def test_post_sleep_full_payload_and_upsert(test_client):

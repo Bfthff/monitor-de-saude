@@ -1,0 +1,226 @@
+"""Testes automatizados para o receptor idempotente do HC Webhook (v1.1.1)."""
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import api as api_module
+from app import config as config_module
+from app.database import Base, get_db
+
+
+@pytest.fixture()
+def hc_client(monkeypatch):
+    """Cria TestClient com banco SQLite isolado em memória."""
+    test_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    monkeypatch.setattr(api_module, "init_db", lambda: Base.metadata.create_all(bind=test_engine))
+    monkeypatch.setenv("WEBHOOK_API_KEY", "")
+    monkeypatch.setattr(config_module, "settings", config_module.get_settings())
+    api_module.app.dependency_overrides[get_db] = override_get_db
+
+    with TestClient(api_module.app) as client:
+        yield client
+
+    api_module.app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=test_engine)
+
+
+def test_hc_webhook_top_level_payload_and_idempotent_steps(hc_client):
+    payload_1 = {
+        "timestamp": "2026-11-30T10:00:00-03:00",
+        "app_version": "1.9.28",
+        "steps": [
+            {
+                "start_time": "2026-11-30T07:00:00-03:00",
+                "end_time": "2026-11-30T07:30:00-03:00",
+                "count": 3200,
+            }
+        ],
+        "distance": [
+            {
+                "start_time": "2026-11-30T07:00:00-03:00",
+                "end_time": "2026-11-30T07:30:00-03:00",
+                "meters": 2500,
+            }
+        ],
+        "resting_heart_rate": [
+            {"time": "2026-11-30T06:30:00-03:00", "bpm": 52}
+        ],
+        "sleep": [
+            {
+                "start_time": "2026-11-29T23:00:00-03:00",
+                "end_time": "2026-11-30T06:30:00-03:00",
+                "stages": [
+                    {
+                        "start_time": "2026-11-29T23:00:00-03:00",
+                        "end_time": "2026-11-30T00:30:00-03:00",
+                        "stage": "DEEP",
+                    },
+                    {
+                        "start_time": "2026-11-30T00:30:00-03:00",
+                        "end_time": "2026-11-30T04:30:00-03:00",
+                        "stage": "LIGHT",
+                    },
+                    {
+                        "start_time": "2026-11-30T04:30:00-03:00",
+                        "end_time": "2026-11-30T06:15:00-03:00",
+                        "stage": "REM",
+                    },
+                    {
+                        "start_time": "2026-11-30T06:15:00-03:00",
+                        "end_time": "2026-11-30T06:30:00-03:00",
+                        "stage": "AWAKE",
+                    },
+                ],
+            }
+        ],
+    }
+
+    resp1 = hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_1)
+    assert resp1.status_code == 200
+    body1 = resp1.json()
+    assert body1["status"] == "ok"
+    assert body1["steps_synced"] == 1
+    assert body1["sleep_synced"] == 1
+    assert body1["heart_rate_days"] == 1
+
+    # Reenviar exatamente o mesmo intervalo NÃO pode duplicar os passos (idempotência)
+    resp_dup = hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_1)
+    assert resp_dup.status_code == 200
+    steps_list = hc_client.get("/api/v1/steps").json()
+    assert len(steps_list) == 1
+    assert steps_list[0]["steps_count"] == 3200
+    assert steps_list[0]["distance_km"] == 2.5
+
+    # Enviar um novo intervalo no mesmo dia soma corretamente com o anterior
+    payload_2 = {
+        "steps": [
+            {
+                "start_time": "2026-11-30T09:00:00-03:00",
+                "end_time": "2026-11-30T09:30:00-03:00",
+                "count": 1800,
+            }
+        ]
+    }
+    resp2 = hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_2)
+    assert resp2.status_code == 200
+    steps_list = hc_client.get("/api/v1/steps").json()
+    assert steps_list[0]["steps_count"] == 5000
+
+    # Enviar um resumo do dia inteiro (>= 20h) usa max(resumo_dia, soma_sub_intervalos) sem somar em dobro
+    payload_full_day = {
+        "steps": [
+            {
+                "start_time": "2026-11-30T00:00:00-03:00",
+                "end_time": "2026-11-30T23:59:00-03:00",
+                "count": 7200,
+            }
+        ]
+    }
+    hc_client.post("/api/v1/webhooks/hc-webhook", json=payload_full_day)
+    steps_list = hc_client.get("/api/v1/steps").json()
+    assert steps_list[0]["steps_count"] == 7200
+
+    sleep_list = hc_client.get("/api/v1/sleep").json()
+    assert len(sleep_list) == 1
+    assert sleep_list[0]["sleep_date"] == "2026-11-30"
+    assert sleep_list[0]["deep_sleep_minutes"] == 90.0
+    assert sleep_list[0]["rem_sleep_minutes"] == 105.0
+    assert sleep_list[0]["resting_hr"] == 52.0
+
+
+def test_hc_webhook_nested_data_camelcase_and_int_stages(hc_client):
+    nested_payload = {
+        "sync_timestamp": 1795950000000,
+        "data": {
+            "steps": [
+                {
+                    "startTime": "2026-11-29T10:00:00-03:00",
+                    "endTime": "2026-11-29T10:30:00-03:00",
+                    "count": 4100,
+                }
+            ],
+            "heart_rate": [
+                {
+                    "startTime": "2026-11-29T02:00:00-03:00",
+                    "samples": [
+                        {"time": "2026-11-29T02:00:00-03:00", "beatsPerMinute": 48},
+                        {"time": "2026-11-29T03:00:00-03:00", "beatsPerMinute": 50},
+                        {"time": "2026-11-29T04:00:00-03:00", "beatsPerMinute": 54},
+                    ],
+                }
+            ],
+            "sleep": [
+                {
+                    "startTime": "2026-11-28T23:30:00-03:00",
+                    "endTime": "2026-11-29T06:30:00-03:00",
+                    "stages": [
+                        {
+                            "startTime": "2026-11-28T23:30:00-03:00",
+                            "endTime": "2026-11-29T01:00:00-03:00",
+                            "stageType": 5,
+                        },
+                        {
+                            "startTime": "2026-11-29T01:00:00-03:00",
+                            "endTime": "2026-11-29T05:00:00-03:00",
+                            "stageType": 4,
+                        },
+                        {
+                            "startTime": "2026-11-29T05:00:00-03:00",
+                            "endTime": "2026-11-29T06:20:00-03:00",
+                            "stageType": 6,
+                        },
+                        {
+                            "startTime": "2026-11-29T06:20:00-03:00",
+                            "endTime": "2026-11-29T06:30:00-03:00",
+                            "stageType": 1,
+                        },
+                    ],
+                }
+            ],
+        },
+    }
+
+    resp = hc_client.post("/api/v1/webhooks/hc-webhook", json=nested_payload)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["steps_synced"] == 1
+    assert body["sleep_synced"] == 1
+    assert body["heart_rate_days"] == 1
+
+    sleep_row = hc_client.get("/api/v1/sleep").json()[0]
+    assert sleep_row["deep_sleep_minutes"] == 90.0
+    assert sleep_row["light_sleep_minutes"] == 240.0
+    assert sleep_row["rem_sleep_minutes"] == 80.0
+    assert sleep_row["awake_minutes"] == 10.0
+    assert sleep_row["resting_hr"] is not None and 48.0 <= sleep_row["resting_hr"] <= 50.0
+
+
+def test_hc_webhook_empty_ping_returns_200_and_logs(hc_client):
+    resp = hc_client.post("/api/v1/webhooks/hc-webhook", json={"ping": True})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ignored"
+    assert "ping" in data["detected_keys"]
+
+    logs = hc_client.get("/api/v1/webhooks/logs").json()
+    assert len(logs) == 1
+    assert logs[0]["status"] == "ignored"
+    assert logs[0]["source"] == "hc_webhook"

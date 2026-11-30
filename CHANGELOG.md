@@ -2,6 +2,15 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.1] - 2026-11-30
+### Adicionado
+- **Integração Automática com HC Webhook (Android / Health Connect)** (`app/services/hc_webhook_service.py`, tabela `webhook_events`):
+  - Novo endpoint `POST /api/v1/webhooks/hc-webhook` capaz de receber payloads do app **HC Webhook** (suporte a chaves no topo e dentro de `data`, `snake_case` e `camelCase`, códigos inteiros e nomes de estágios do sono).
+  - Deduplicação idempotente de intervalos de passos (sem contagem dupla em janelas repetidas ou resumos diários).
+  - Extração de sono + estágios, distância, calorias e FC de repouso (explícita ou percentil 10 das amostras noturnas de `heart_rate`).
+  - Auditoria em tempo real via `GET /api/v1/webhooks/logs` e painel de visualização na aba **📲 Conectar Celular Android** do `dashboard.py`.
+- **Testes**: adicionada suíte `tests/test_hc_webhook.py`.
+
 ## [v1.1.0] - 2026-11-30
 ### Adicionado
 - **Módulo de Clima & Qualidade do Ar (Open-Meteo)** (`app/services/weather_service.py`, tabela `daily_weather`):

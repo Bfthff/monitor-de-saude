@@ -49,6 +49,10 @@ from app.services.weather_service import (
     list_weather_logs,
     sync_weather_from_open_meteo,
 )
+from app.services.hc_webhook_service import (
+    list_webhook_events,
+    process_hc_webhook_payload,
+)
 
 st.set_page_config(
     page_title="Monitor Fit — Passos & Sono",
@@ -742,7 +746,7 @@ def plot_env_health_scatter(
 # --- Sidebar ---
 with st.sidebar:
     st.title("🏃 Monitor Fit")
-    st.caption("v1.1.0 — Passos, Sono & Clima/Qualidade do Ar")
+    st.caption("v1.1.1 — Passos, Sono, Clima & HC Webhook")
 
     target_steps = st.slider(
         "Meta diária de passos",
@@ -785,13 +789,14 @@ with st.sidebar:
     )
     st.divider()
     st.markdown(
-        "**Versão v1.1.0**\n"
+        "**Versão v1.1.1**\n"
         "- ✅ **v1.0.0**: Passos Diários (ACWR), Sono & Webhook Android\n"
         "- ✅ **v1.1.0**: Clima & Qualidade do Ar automáticos (Open-Meteo)\n"
+        "- ✅ **v1.1.1**: Receptor automático **HC Webhook** (Samsung Health → Health Connect)\n"
         "- 🔜 **v1.2.0**: Check-in de Estresse, Hooper & Tags"
     )
 
-st.title("Monitor de Desempenho & Saúde — v1.1.0")
+st.title("Monitor de Desempenho & Saúde — v1.1.1")
 
 tab_steps, tab_relation, tab_weather, tab_sleep, tab_import, tab_mobile = st.tabs(
     [
@@ -1330,60 +1335,142 @@ with tab_import:
         except Exception as exc:
             st.error(f"Falha ao processar arquivo: {exc}")
 
-# --- Aba 5: Conectar Celular Android (Passos Reais) ---
+# --- Aba 6: Conectar Celular Android (HC Webhook & Passos Reais) ---
 with tab_mobile:
-    st.subheader("Conectar Celular Android — Passos Reais Agora")
+    st.subheader("Sincronização Automática via HC Webhook (Galaxy Fit2 → Health Connect)")
     lan_ip = get_local_lan_ip()
+    hc_webhook_url = f"http://{lan_ip}:8000/api/v1/webhooks/hc-webhook"
     dashboard_mobile_url = f"http://{lan_ip}:8501"
     steps_api_url = f"http://{lan_ip}:8000/api/v1/steps"
     steps_quick_url = f"http://{lan_ip}:8000/api/v1/steps/quick?steps=8500"
 
+    st.markdown("**1. Cole esta URL no aplicativo HC Webhook no seu Android:**")
+    st.code(hc_webhook_url, language="text")
+
+    if settings.WEBHOOK_API_KEY:
+        st.info("`WEBHOOK_API_KEY` configurada no `.env`: adicione o header `X-API-Key` no HC Webhook.")
+    else:
+        st.caption("Modo local aberto (`WEBHOOK_API_KEY` vazia no `.env`). Não precisa configurar header de senha.")
+
     st.markdown(
-        f"""
-        ### 3 formas rápidas de enviar seus **passos reais** do Android:
-
-        #### 1. Pelo navegador do celular (mais rápido, sem instalar nada)
-        Com o celular na mesma rede Wi-Fi do PC, abra no Chrome do Android:
-        ```text
-        {dashboard_mobile_url}
-        ```
-        E preencha o campo **⚡ Lançar Passos Reais de Hoje** na primeira aba.
-
-        #### 2. Automático em 1 clique / rotina diária (MacroDroid, Tasker ou HTTP Shortcuts)
-        - **URL direta (sem precisar montar JSON):**
-          `POST {steps_quick_url}`
-        - **Ou enviando JSON para:**
-          `POST {steps_api_url}`
+        """
+        ### Passo a passo no celular (Galaxy Fit2 + Samsung Health)
+        1. **Samsung Health → Configurações → Health Connect:** ative a sincronização e permita **Passos**, **Sono**, **Frequência Cardíaca**, **Distância** e **Calorias**.
+        2. **Configurações do Android → Apps → Samsung Health → Bateria → Sem restrições** *(para o Android não congelar o sync em segundo plano)*.
+        3. **No app HC Webhook:**
+           - Conceda permissão de leitura no **Health Connect** para *Steps*, *Sleep*, *Heart Rate*, *Resting Heart Rate*, *Distance* e *Total Calories Burned*.
+           - Cole a URL acima (`.../api/v1/webhooks/hc-webhook`) no campo de Webhook URL.
+           - Toque em **Sync Now** (ou teste o envio) e confira abaixo em **📡 Últimos Webhooks Recebidos**.
         """
     )
 
-    sample_steps_payload = {
-        "step_date": str(today_local),
-        "steps": 9450,
-        "source": "samsung_health_android",
-        "notes": "Passos reais enviados do celular",
+    st.warning(
+        "**Dica de rede (Windows Firewall):** Se o app der *timeout* ou erro de conexão pelo Wi-Fi, "
+        "libere a porta TCP `8000` na rede privada do Windows (PowerShell como Administrador): "
+        "`New-NetFirewallRule -DisplayName 'MonitorFit-API-8000' -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow`"
+    )
+
+    sample_hc_payload = {
+        "timestamp": f"{today_local}T09:00:00-03:00",
+        "app_version": "1.9.28",
+        "steps": [
+            {
+                "start_time": f"{today_local}T06:30:00-03:00",
+                "end_time": f"{today_local}T07:15:00-03:00",
+                "count": 3850,
+            },
+            {
+                "start_time": f"{today_local}T08:00:00-03:00",
+                "end_time": f"{today_local}T08:45:00-03:00",
+                "count": 2150,
+            },
+        ],
+        "distance": [
+            {
+                "start_time": f"{today_local}T06:30:00-03:00",
+                "end_time": f"{today_local}T08:45:00-03:00",
+                "meters": 4560,
+            }
+        ],
+        "resting_heart_rate": [
+            {
+                "time": f"{today_local}T06:25:00-03:00",
+                "bpm": 51,
+            }
+        ],
+        "sleep": [
+            {
+                "start_time": f"{today_local - timedelta(days=1)}T23:15:00-03:00",
+                "end_time": f"{today_local}T06:30:00-03:00",
+                "stages": [
+                    {
+                        "start_time": f"{today_local - timedelta(days=1)}T23:15:00-03:00",
+                        "end_time": f"{today_local}T00:45:00-03:00",
+                        "stage": "DEEP",
+                    },
+                    {
+                        "start_time": f"{today_local}T00:45:00-03:00",
+                        "end_time": f"{today_local}T04:45:00-03:00",
+                        "stage": "LIGHT",
+                    },
+                    {
+                        "start_time": f"{today_local}T04:45:00-03:00",
+                        "end_time": f"{today_local}T06:15:00-03:00",
+                        "stage": "REM",
+                    },
+                    {
+                        "start_time": f"{today_local}T06:15:00-03:00",
+                        "end_time": f"{today_local}T06:30:00-03:00",
+                        "stage": "AWAKE",
+                    },
+                ],
+            }
+        ],
     }
-    st.code(json.dumps(sample_steps_payload, indent=2, ensure_ascii=False), language="json")
 
-    st.markdown(
-        """
-        #### 3. Importar todo o histórico real do Samsung Health
-        No celular: abra **Samsung Health → Configurações → Baixar dados pessoais**.
-        Depois envie o arquivo `com.samsung.shealth.step_daily_trend.*.csv` (ou `pedometer_day_summary`) na aba **📂 Importar Samsung Health**.
-        """
-    )
-
-    if st.button("🧪 Simular Webhook de Passos (Hoje)", type="primary"):
-        validated = StepsIn.model_validate(sample_steps_payload)
+    if st.button("🧪 Simular Payload Real do HC Webhook", type="primary"):
         with SessionLocal() as db:
-            saved = upsert_steps_log(db, validated, raw_json=validated.model_dump_json())
-        out = StepsOut.model_validate(saved)
-        st.success(f"Passos simulados salvos para {out.step_date}: {out.steps_count:,} passos!".replace(",", "."))
-        st.json(out.model_dump(mode="json"))
+            result = process_hc_webhook_payload(db, sample_hc_payload)
+        st.success(f"Simulação processada: {result['summary']}")
+        st.json(result)
 
-    with st.expander("😴 Endpoint de Sono (para as próximas versões)"):
-        st.code(f"POST http://{lan_ip}:8000/api/v1/sleep", language="text")
-        st.caption(
-            "Quando formos integrar os dados reais de sono, basta enviar o JSON de sono para esse endpoint "
-            "ou importar `com.samsung.shealth.sleep.*.csv`."
+    st.divider()
+    st.subheader("📡 Últimos Webhooks Recebidos (Tempo Real)")
+    c_ref, _ = st.columns([1, 3])
+    if c_ref.button("🔄 Atualizar Logs"):
+        st.rerun()
+
+    with SessionLocal() as db:
+        webhook_events = list_webhook_events(db, limit=10)
+
+    if not webhook_events:
+        st.caption("Nenhum envio recebido pelo `/api/v1/webhooks/hc-webhook` ainda.")
+    else:
+        events_rows = [
+            {
+                "id": ev.id,
+                "recebido_utc": ev.received_at.strftime("%Y-%m-%d %H:%M:%S"),
+                "status": ev.status,
+                "passos_dias": ev.steps_synced,
+                "sono_noites": ev.sleep_synced,
+                "resumo": ev.summary,
+            }
+            for ev in webhook_events
+        ]
+        st.dataframe(pd.DataFrame(events_rows), use_container_width=True, hide_index=True)
+
+        latest_ev = webhook_events[0]
+        if latest_ev.raw_payload:
+            with st.expander("🔍 Ver JSON bruto do último envio recebido"):
+                try:
+                    st.json(json.loads(latest_ev.raw_payload))
+                except ValueError:
+                    st.code(latest_ev.raw_payload, language="text")
+
+    with st.expander("🛠️ Outras formas de envio manual / CSV / URL rápida"):
+        st.markdown(
+            f"- **Pelo navegador do celular:** `{dashboard_mobile_url}`\n"
+            f"- **URL rápida (passos):** `POST {steps_quick_url}`\n"
+            f"- **JSON direto (passos):** `POST {steps_api_url}`\n"
+            f"- **Histórico completo:** exporte em **Samsung Health → Baixar dados pessoais** e envie na aba **Importar**."
         )
