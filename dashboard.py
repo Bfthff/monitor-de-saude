@@ -14,11 +14,14 @@ from app.config import settings
 from app.database import SessionLocal, init_db
 from app.schemas import SleepIn, StepsIn, StepsOut
 from app.services.analytics import (
+    build_environment_health_relation,
     build_sleep_analytics_df,
     build_steps_analytics_df,
     build_steps_sleep_relation,
+    build_weather_analytics_df,
     compute_readiness_summary,
     compute_steps_summary,
+    compute_weather_summary,
 )
 from app.services.importers import (
     generate_csv_template,
@@ -41,6 +44,10 @@ from app.services.steps_service import (
     list_steps_logs,
     upsert_steps_batch,
     upsert_steps_log,
+)
+from app.services.weather_service import (
+    list_weather_logs,
+    sync_weather_from_open_meteo,
 )
 
 st.set_page_config(
@@ -68,11 +75,12 @@ def load_all_analytics(
     target_steps: int,
     target_hours: float,
     limit: int = 180,
-) -> tuple[pd.DataFrame, dict, pd.DataFrame, dict, dict]:
-    """Carrega registros do banco e calcula analytics de passos, sono e cruzamento."""
+) -> tuple[pd.DataFrame, dict, pd.DataFrame, dict, dict, pd.DataFrame, dict, dict]:
+    """Carrega registros do banco e calcula analytics de passos, sono, clima e cruzamentos."""
     with SessionLocal() as db:
         steps_logs = list_steps_logs(db, limit=limit)
         sleep_logs = list_sleep_logs(db, limit=limit)
+        weather_logs = list_weather_logs(db, limit=limit)
 
     steps_df = build_steps_analytics_df(steps_logs, target_steps=target_steps)
     steps_summary = compute_steps_summary(steps_df, target_steps=target_steps)
@@ -86,7 +94,20 @@ def load_all_analytics(
         target_steps=target_steps,
         target_sleep_hours=target_hours,
     )
-    return steps_df, steps_summary, sleep_df, readiness, relation
+
+    weather_df = build_weather_analytics_df(weather_logs)
+    weather_summary = compute_weather_summary(weather_df)
+    env_relation = build_environment_health_relation(weather_logs, steps_logs, sleep_logs)
+    return (
+        steps_df,
+        steps_summary,
+        sleep_df,
+        readiness,
+        relation,
+        weather_df,
+        weather_summary,
+        env_relation,
+    )
 
 
 def save_sample_datasets(days: int = 30, include_sleep: bool = True) -> tuple[int, int]:
@@ -544,10 +565,184 @@ def plot_autonomic_telemetry(df: pd.DataFrame) -> go.Figure | None:
     return fig
 
 
+# --- Gráficos de Clima & Qualidade do Ar ---
+
+
+def plot_weather_thermal(df: pd.DataFrame) -> go.Figure:
+    """Gráfico 1 de Clima: Temperatura, Aparente, Ponto de Orvalho e Estresse Ambiental."""
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    dates = pd.to_datetime(df["weather_date"])
+
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=df["temp_mean_c"],
+            name="Temp. Média (°C)",
+            mode="lines+markers",
+            line=dict(color="#F59E0B", width=2.5),
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=df["apparent_temp_mean_c"],
+            name="Sensação Térmica (°C)",
+            mode="lines",
+            line=dict(color="#EF4444", width=2, dash="dot"),
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=df["dew_point_mean_c"],
+            name="Ponto de Orvalho (°C)",
+            mode="lines+markers",
+            line=dict(color="#0284C7", width=2.5),
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Bar(
+            x=dates,
+            y=df["thermal_stress_score"],
+            name="Estresse Ambiental (0-100)",
+            marker_color="rgba(220, 38, 38, 0.24)",
+        ),
+        secondary_y=True,
+    )
+    fig.add_hline(
+        y=20.0,
+        line_dash="dash",
+        line_color="#0369A1",
+        annotation_text="Ponto de Orvalho Pesado (20°C)",
+        annotation_position="top left",
+        secondary_y=False,
+    )
+
+    fig.update_layout(
+        title="Carga Térmica (Temperatura, Ponto de Orvalho e Estresse Ambiental)",
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        margin=dict(l=20, r=20, t=60, b=20),
+        height=400,
+    )
+    fig.update_yaxes(title_text="Temperatura (°C)", secondary_y=False)
+    fig.update_yaxes(title_text="Estresse Ambiental (0-100)", secondary_y=True, range=[0, 100])
+    return fig
+
+
+def plot_weather_barometric_aqi(df: pd.DataFrame) -> go.Figure:
+    """Gráfico 2 de Clima: Pressão Barométrica, UV Máximo e Qualidade do Ar."""
+    fig = make_subplots(
+        rows=3,
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.10,
+        subplot_titles=(
+            "Pressão Barométrica na Superfície (hPa)",
+            "Índice UV Máximo",
+            "Qualidade do Ar (US AQI Máx & PM2.5 Médio)",
+        ),
+    )
+    dates = pd.to_datetime(df["weather_date"])
+
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=df["surface_pressure_hpa"],
+            name="Pressão (hPa)",
+            mode="lines+markers",
+            line=dict(color="#4F46E5", width=2.5),
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Bar(
+            x=dates,
+            y=df["uv_index_max"],
+            name="UV Máximo",
+            marker_color="#D97706",
+            opacity=0.8,
+        ),
+        row=2,
+        col=1,
+    )
+    if df["us_aqi_max"].notna().any():
+        fig.add_trace(
+            go.Scatter(
+                x=dates,
+                y=df["us_aqi_max"],
+                name="US AQI Máx",
+                mode="lines+markers",
+                line=dict(color="#059669", width=2.5),
+            ),
+            row=3,
+            col=1,
+        )
+    if df["pm2_5_mean"].notna().any():
+        fig.add_trace(
+            go.Bar(
+                x=dates,
+                y=df["pm2_5_mean"],
+                name="PM2.5 (µg/m³)",
+                marker_color="rgba(107, 114, 128, 0.55)",
+            ),
+            row=3,
+            col=1,
+        )
+
+    fig.update_layout(
+        title="Atmosfera, Radiação Solar e Qualidade do Ar",
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="bottom", y=1.03, xanchor="left", x=0),
+        margin=dict(l=20, r=20, t=75, b=20),
+        height=560,
+    )
+    fig.update_yaxes(title_text="hPa", row=1, col=1)
+    fig.update_yaxes(title_text="UV", row=2, col=1, rangemode="tozero")
+    fig.update_yaxes(title_text="AQI / µg/m³", row=3, col=1, rangemode="tozero")
+    return fig
+
+
+def plot_env_health_scatter(
+    env_df: pd.DataFrame,
+    x_col: str,
+    y_col: str,
+    title: str,
+    x_label: str,
+    y_label: str,
+) -> go.Figure | None:
+    """Dispersão entre variável ambiental e métrica de passos ou sono."""
+    valid = env_df.dropna(subset=[x_col, y_col]).copy()
+    if valid.empty:
+        return None
+    fig = go.Figure(
+        data=go.Scatter(
+            x=valid[x_col],
+            y=valid[y_col],
+            mode="markers",
+            text=valid["date"].astype(str),
+            marker=dict(size=10, color="#0284C7", opacity=0.85),
+            hovertemplate="Data: %{text}<br>" + x_label + ": %{x:.1f}<br>" + y_label + ": %{y:.1f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        title=title,
+        xaxis_title=x_label,
+        yaxis_title=y_label,
+        margin=dict(l=20, r=20, t=55, b=20),
+        height=350,
+    )
+    return fig
+
+
 # --- Sidebar ---
 with st.sidebar:
     st.title("🏃 Monitor Fit")
-    st.caption("Passos Diários Reais + Sono & Recuperação")
+    st.caption("v1.1.0 — Passos, Sono & Clima/Qualidade do Ar")
 
     target_steps = st.slider(
         "Meta diária de passos",
@@ -564,31 +759,45 @@ with st.sidebar:
         step=0.5,
     )
 
-    steps_df, steps_summary, sleep_df, readiness, relation = load_all_analytics(
+    (
+        steps_df,
+        steps_summary,
+        sleep_df,
+        readiness,
+        relation,
+        weather_df,
+        weather_summary,
+        env_relation,
+    ) = load_all_analytics(
         target_steps=target_steps,
         target_hours=target_hours,
     )
 
-    c_sb1, c_sb2 = st.columns(2)
-    c_sb1.metric("Dias c/ Passos", len(steps_df))
-    c_sb2.metric("Noites de Sono", len(sleep_df))
+    c_sb1, c_sb2, c_sb3 = st.columns(3)
+    c_sb1.metric("Passos", len(steps_df))
+    c_sb2.metric("Sono", len(sleep_df))
+    c_sb3.metric("Clima", len(weather_df))
 
     db_kind = "SQLite Local" if settings.DATABASE_URL.startswith("sqlite") else "PostgreSQL / Cloud"
     st.caption(f"Banco ativo: **{db_kind}**")
+    st.caption(
+        f"Local padrão: **{settings.DEFAULT_LOCATION_NAME}** ({settings.DEFAULT_LAT:.4f}, {settings.DEFAULT_LON:.4f})"
+    )
     st.divider()
     st.markdown(
-        "**Evolução do Projeto**\n"
-        "- ✅ **Passos Diários**: Webhook rápido Android, CSV Samsung Health & ACWR\n"
-        "- ✅ **Sono & Cruzamento**: Pronto para receber dados reais de sono\n"
-        "- 🔜 **Strava + Clima**: Telemetria de corrida & Open-Meteo Campeche"
+        "**Versão v1.1.0**\n"
+        "- ✅ **v1.0.0**: Passos Diários (ACWR), Sono & Webhook Android\n"
+        "- ✅ **v1.1.0**: Clima & Qualidade do Ar automáticos (Open-Meteo)\n"
+        "- 🔜 **v1.2.0**: Check-in de Estresse, Hooper & Tags"
     )
 
-st.title("Monitor de Desempenho & Fadiga — Passos Reais + Sono")
+st.title("Monitor de Desempenho & Saúde — v1.1.0")
 
-tab_steps, tab_relation, tab_sleep, tab_import, tab_mobile = st.tabs(
+tab_steps, tab_relation, tab_weather, tab_sleep, tab_import, tab_mobile = st.tabs(
     [
         "👟 Passos Diários & Carga (ACWR)",
         "🔗 Relação Passos × Sono",
+        "🌤️ Clima & Qualidade do Ar",
         "😴 Sono & Prontidão (Detalhado)",
         "📂 Importar Samsung Health (Passos & Sono)",
         "📲 Conectar Celular Android (Passos Reais)",
@@ -755,7 +964,150 @@ with tab_relation:
             st.success(f"Carregados {n_steps} dias de passos e {n_sleep} noites de sono!")
             st.rerun()
 
-# --- Aba 3: Sono & Prontidão (Detalhado) ---
+# --- Aba 3: Clima & Qualidade do Ar (Open-Meteo) ---
+with tab_weather:
+    st.subheader("Clima & Qualidade do Ar (Open-Meteo)")
+    with st.expander("⚙️ Configurar Localização e Sincronizar Open-Meteo", expanded=weather_df.empty):
+        wc1, wc2, wc3, wc4 = st.columns(4)
+        sync_days = wc1.slider("Dias para sincronizar", min_value=7, max_value=60, value=14, step=1)
+        loc_name_in = wc2.text_input("Localização", value=settings.DEFAULT_LOCATION_NAME)
+        lat_in = wc3.number_input("Latitude", value=float(settings.DEFAULT_LAT), format="%.4f")
+        lon_in = wc4.number_input("Longitude", value=float(settings.DEFAULT_LON), format="%.4f")
+
+        if st.button("🔄 Sincronizar Clima Real Agora (Open-Meteo)", type="primary"):
+            try:
+                with SessionLocal() as db:
+                    synced_records = sync_weather_from_open_meteo(
+                        db,
+                        days=int(sync_days),
+                        latitude=float(lat_in),
+                        longitude=float(lon_in),
+                        location_name=loc_name_in.strip() or settings.DEFAULT_LOCATION_NAME,
+                    )
+                st.success(
+                    f"Sincronizados {len(synced_records)} dia(s) para {loc_name_in or settings.DEFAULT_LOCATION_NAME}!"
+                )
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Erro ao consultar Open-Meteo: {exc}")
+
+    if weather_df.empty:
+        st.info(
+            "Nenhum dado climático sincronizado ainda. Clique em **🔄 Sincronizar Clima Real Agora (Open-Meteo)** "
+            "acima para baixar temperatura, ponto de orvalho, pressão barométrica, UV e qualidade do ar."
+        )
+    else:
+        w_color = weather_summary["status_color"]
+        w_banner = (
+            f"**{weather_summary['status_label']}** — "
+            f"{weather_summary['location_name']} (`{weather_summary['latest_date']}`)"
+        )
+        if w_color == "green":
+            st.success(w_banner)
+        elif w_color == "orange":
+            st.warning(w_banner)
+        else:
+            st.error(w_banner)
+
+        def _fmt(val: float | None, suffix: str = "", decimals: int = 1) -> str:
+            return f"{val:.{decimals}f}{suffix}" if val is not None else "N/D"
+
+        wk1, wk2, wk3, wk4, wk5, wk6, wk7 = st.columns(7)
+        wk1.metric("Estresse Ambiental", f"{weather_summary['thermal_stress_score']:.0f}/100")
+        wk2.metric(
+            "Temp. Média / Máx",
+            f"{_fmt(weather_summary['temp_mean_c'], '°')} / {_fmt(weather_summary['temp_max_c'], '°')}",
+        )
+        wk3.metric("Ponto de Orvalho", _fmt(weather_summary["dew_point_mean_c"], " °C"))
+        wk4.metric("Umidade", _fmt(weather_summary["humidity_mean_pct"], "%", decimals=0))
+        p_delta = weather_summary["pressure_delta_24h"]
+        wk5.metric(
+            "Pressão",
+            _fmt(weather_summary["surface_pressure_hpa"], " hPa", decimals=0),
+            delta=f"{p_delta:+.1f} hPa" if p_delta is not None else None,
+        )
+        wk6.metric("UV Máx", _fmt(weather_summary["uv_index_max"]))
+        wk7.metric(
+            "AQI / PM2.5",
+            f"{_fmt(weather_summary['us_aqi_max'], '', decimals=0)} / {_fmt(weather_summary['pm2_5_mean'], '')}",
+        )
+
+        with st.expander("💡 Insights Ambientais do Dia", expanded=True):
+            for insight in weather_summary["insights"]:
+                st.markdown(f"- {insight}")
+
+        st.plotly_chart(plot_weather_thermal(weather_df), use_container_width=True)
+        st.plotly_chart(plot_weather_barometric_aqi(weather_df), use_container_width=True)
+
+        st.divider()
+        st.subheader("Cruzamento Clima × Passos & Sono")
+        for insight in env_relation["insights"]:
+            st.markdown(f"- {insight}")
+
+        ec1, ec2, ec3 = st.columns(3)
+        ec1.metric(
+            "Estresse Térmico → Passos",
+            f"r = {env_relation['corr_thermal_to_steps']:+.2f}"
+            if env_relation["corr_thermal_to_steps"] is not None
+            else "N/D",
+        )
+        ec2.metric(
+            "Ponto de Orvalho → Sono Seg.",
+            f"r = {env_relation['corr_dewpoint_to_sleep']:+.2f}"
+            if env_relation["corr_dewpoint_to_sleep"] is not None
+            else "N/D",
+        )
+        ec3.metric(
+            "Pressão → Sono Seg.",
+            f"r = {env_relation['corr_pressure_to_sleep']:+.2f}"
+            if env_relation["corr_pressure_to_sleep"] is not None
+            else "N/D",
+        )
+
+        env_df = env_relation["df"]
+        scatter_steps = plot_env_health_scatter(
+            env_df,
+            x_col="thermal_stress_score",
+            y_col="steps_count",
+            title="Dispersão: Estresse Ambiental × Passos do Dia",
+            x_label="Estresse Ambiental (0-100)",
+            y_label="Passos do Dia",
+        )
+        scatter_sleep = plot_env_health_scatter(
+            env_df,
+            x_col="dew_point_mean_c",
+            y_col="next_sleep_hours",
+            title="Dispersão: Ponto de Orvalho × Horas de Sono Seguinte",
+            x_label="Ponto de Orvalho (°C)",
+            y_label="Sono Noite Seguinte (h)",
+        )
+        sc_col1, sc_col2 = st.columns(2)
+        if scatter_steps is not None:
+            sc_col1.plotly_chart(scatter_steps, use_container_width=True)
+        if scatter_sleep is not None:
+            sc_col2.plotly_chart(scatter_sleep, use_container_width=True)
+
+        st.subheader("Histórico Climático Recente")
+        weather_table = weather_df.sort_values("weather_date", ascending=False)[
+            [
+                "weather_date",
+                "location_name",
+                "temp_mean_c",
+                "temp_max_c",
+                "apparent_temp_mean_c",
+                "dew_point_mean_c",
+                "humidity_mean_pct",
+                "surface_pressure_hpa",
+                "pressure_delta_24h",
+                "uv_index_max",
+                "us_aqi_max",
+                "pm2_5_mean",
+                "thermal_stress_score",
+            ]
+        ]
+        st.dataframe(weather_table, use_container_width=True, hide_index=True)
+
+# --- Aba 4: Sono & Prontidão (Detalhado) ---
 with tab_sleep:
     if sleep_df.empty:
         st.info(

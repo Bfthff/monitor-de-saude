@@ -5,7 +5,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from app.config import settings
+from app.config import get_settings, settings
 
 VALID_STAGES = {"deep", "light", "rem", "awake"}
 
@@ -277,3 +277,103 @@ class StepsBatchIn(BaseModel):
     """Lote de registros de passos para importação em massa."""
 
     records: list[StepsIn] = Field(..., min_length=1)
+
+
+class WeatherIn(BaseModel):
+    """Payload de entrada diária para clima e qualidade do ar."""
+
+    weather_date: date
+    location_name: str | None = Field(default=None, max_length=100)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    temp_mean_c: float | None = Field(default=None, ge=-60, le=65)
+    temp_max_c: float | None = Field(default=None, ge=-60, le=65)
+    temp_min_c: float | None = Field(default=None, ge=-60, le=65)
+    apparent_temp_mean_c: float | None = Field(default=None, ge=-70, le=75)
+    humidity_mean_pct: float | None = Field(default=None, ge=0, le=100)
+    dew_point_mean_c: float | None = Field(default=None, ge=-70, le=50)
+
+    wind_speed_max_kmh: float | None = Field(default=None, ge=0, le=400)
+    wind_direction_deg: float | None = Field(default=None, ge=0, le=360)
+    surface_pressure_hpa: float | None = Field(default=None, ge=700, le=1100)
+    precipitation_mm: float | None = Field(default=None, ge=0, le=2000)
+    uv_index_max: float | None = Field(default=None, ge=0, le=25)
+
+    pm2_5_mean: float | None = Field(default=None, ge=0, le=2000)
+    pm10_mean: float | None = Field(default=None, ge=0, le=2000)
+    ozone_mean: float | None = Field(default=None, ge=0, le=2000)
+    us_aqi_max: float | None = Field(default=None, ge=0, le=1000)
+    thermal_stress_score: float | None = Field(default=None, ge=0, le=100)
+
+    source: str = Field(default="open_meteo", max_length=50)
+
+    @model_validator(mode="after")
+    def resolve_location_defaults(self) -> "WeatherIn":
+        """Preenche localização e coordenadas padrão quando omitidas."""
+        cfg = get_settings()
+        if not self.location_name or not self.location_name.strip():
+            self.location_name = cfg.DEFAULT_LOCATION_NAME
+        else:
+            self.location_name = self.location_name.strip()[:100]
+        if self.latitude is None:
+            self.latitude = cfg.DEFAULT_LAT
+        if self.longitude is None:
+            self.longitude = cfg.DEFAULT_LON
+        self.source = (self.source or "open_meteo").strip()[:50]
+        return self
+
+
+class WeatherOut(BaseModel):
+    """Schema de resposta com o registro climático e categoria de ponto de orvalho."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    weather_date: date
+    location_name: str
+    latitude: float
+    longitude: float
+    temp_mean_c: float | None = None
+    temp_max_c: float | None = None
+    temp_min_c: float | None = None
+    apparent_temp_mean_c: float | None = None
+    humidity_mean_pct: float | None = None
+    dew_point_mean_c: float | None = None
+    wind_speed_max_kmh: float | None = None
+    wind_direction_deg: float | None = None
+    surface_pressure_hpa: float | None = None
+    precipitation_mm: float | None = None
+    uv_index_max: float | None = None
+    pm2_5_mean: float | None = None
+    pm10_mean: float | None = None
+    ozone_mean: float | None = None
+    us_aqi_max: float | None = None
+    thermal_stress_score: float | None = None
+    source: str
+    created_at: datetime
+    updated_at: datetime
+
+    @computed_field
+    @property
+    def dew_point_category(self) -> str:
+        """Classificação térmica para corrida baseada no ponto de orvalho."""
+        if self.dew_point_mean_c is None:
+            return "Não informado"
+        dp = self.dew_point_mean_c
+        if dp < 13.0:
+            return "Confortável (<13°C)"
+        if dp < 18.0:
+            return "Moderado (13–18°C)"
+        if dp < 21.0:
+            return "Úmido / Pesado (18–21°C)"
+        return "Estresse Térmico Alto (>=21°C)"
+
+
+class WeatherSyncRequest(BaseModel):
+    """Parâmetros para sincronização automática via Open-Meteo."""
+
+    days: int = Field(default=14, ge=1, le=92)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    location_name: str | None = Field(default=None, max_length=100)

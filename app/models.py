@@ -71,3 +71,44 @@ class DailyStepsLog(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False
     )
+
+
+class DailyWeatherLog(Base):
+    """Registro diário de condições climáticas e qualidade do ar (Open-Meteo)."""
+
+    __tablename__ = "daily_weather"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    weather_date: Mapped[date] = mapped_column(Date, unique=True, nullable=False, index=True)
+    location_name: Mapped[str] = mapped_column(
+        String(100), default="Florianópolis", nullable=False
+    )
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+
+    temp_mean_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    temp_max_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    temp_min_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    apparent_temp_mean_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    humidity_mean_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dew_point_mean_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    wind_speed_max_kmh: Mapped[float | None] = mapped_column(Float, nullable=True)
+    wind_direction_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    surface_pressure_hpa: Mapped[float | None] = mapped_column(Float, nullable=True)
+    precipitation_mm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    uv_index_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    pm2_5_mean: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pm10_mean: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ozone_mean: Mapped[float | None] = mapped_column(Float, nullable=True)
+    us_aqi_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    thermal_stress_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    source: Mapped[str] = mapped_column(String(50), default="open_meteo", nullable=False)
+    raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False
+    )

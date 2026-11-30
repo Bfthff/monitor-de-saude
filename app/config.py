@@ -29,6 +29,7 @@ class Settings:
     SLEEP_TARGET_HOURS: float
     STEPS_TARGET: int
     TIMEZONE: str
+    DEFAULT_LOCATION_NAME: str
     DEFAULT_LAT: float
     DEFAULT_LON: float
 
@@ -46,6 +47,8 @@ def get_settings() -> Settings:
         SLEEP_TARGET_HOURS=float(os.getenv("SLEEP_TARGET_HOURS", "8.0")),
         STEPS_TARGET=int(os.getenv("STEPS_TARGET", "10000")),
         TIMEZONE=os.getenv("TIMEZONE", "America/Sao_Paulo").strip() or "America/Sao_Paulo",
+        DEFAULT_LOCATION_NAME=os.getenv("DEFAULT_LOCATION_NAME", "Florianópolis").strip()
+        or "Florianópolis",
         DEFAULT_LAT=float(os.getenv("DEFAULT_LAT", "-27.6775")),
         DEFAULT_LON=float(os.getenv("DEFAULT_LON", "-48.4828")),
     )

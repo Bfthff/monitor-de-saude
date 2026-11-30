@@ -1,23 +1,25 @@
-# Monitor de Saúde e Desempenho (v1)
+# Monitor de Saúde e Desempenho (v1.1.0)
 
-Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV e FC de repouso) e visualização integrada dos seus **Passos Diários Reais** e **Sono / Recuperação** via **Samsung Health / Health Connect (Android)**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, e correlações entre atividade diária e qualidade do sono.
+Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
 Projetado para rodar localmente com **SQLite** e migrar sem alterações de código para **PostgreSQL (Supabase / Neon)** apenas configurando `DATABASE_URL` no `.env`.
 
 ## Estrutura do Projeto
 
-- `app/config.py`: Carregamento de variáveis de ambiente (`.env`) e metas padrão (`SLEEP_TARGET_HOURS`, `STEPS_TARGET`).
+- `app/config.py`: Carregamento de variáveis de ambiente (`.env`), metas padrão (`SLEEP_TARGET_HOURS`, `STEPS_TARGET`) e localização padrão (`DEFAULT_LOCATION_NAME`, `DEFAULT_LAT`, `DEFAULT_LON`).
 - `app/database.py`: Conexão SQLAlchemy 2.0 (SQLite local ou PostgreSQL via `DATABASE_URL`).
-- `app/models.py`: Tabelas `daily_steps` (passos diários, distância, tempo ativo, calorias, andares) e `sleep_logs` (duração, estágios Profundo/REM/Leve/Acordado, eficiência, score, FC repouso, HRV RMSSD, SpO2, taxa respiratória, variação térmica da pele).
-- `app/schemas.py`: Validação Pydantic flexível para passos (`StepsIn`, `StepsOut`, `StepsBatchIn`) e sono (`SleepIn`, `SleepOut`, `SleepBatchIn`, `SleepStageItem`).
+- `app/models.py`: Tabelas `daily_steps`, `sleep_logs` e `daily_weather` (clima, ponto de orvalho, pressão barométrica, UV, `PM2.5`, `PM10`, Ozônio e `US AQI`).
+- `app/schemas.py`: Validação Pydantic flexível para passos (`StepsIn`, `StepsOut`, `StepsBatchIn`), sono (`SleepIn`, `SleepOut`, `SleepBatchIn`, `SleepStageItem`) e clima (`WeatherIn`, `WeatherOut`, `WeatherSyncRequest`).
 - `app/services/steps_service.py`: Upsert diário de passos por `step_date`, importação em lote e consultas.
 - `app/services/sleep_service.py`: Upsert diário de sono por `sleep_date` e cálculo automático de métricas derivadas.
-- `app/services/analytics.py`: Séries temporais com **EWMA 7d vs. 28d**, **ACWR de Passos**, dívida de sono acumulada 7d, baselines autonômicas ($\mu \pm 1\sigma$), índice de **Prontidão Diária** e **Cruzamento Passos × Sono**.
+- `app/services/weather_service.py`: Coleta automática na **Open-Meteo** (Previsão/Histórico + Qualidade do Ar horária) e cálculo do **Índice de Estresse Ambiental (0–100)**.
+- `app/services/analytics.py`: Séries temporais com **EWMA 7d vs. 28d**, **ACWR de Passos**, dívida de sono acumulada 7d, baselines autonômicas ($\mu \pm 1\sigma$), Δ pressão barométrica 24h, índice de **Prontidão Diária** e cruzamentos **Passos × Sono** e **Clima × Saúde**.
 - `app/services/importers.py`: Parsers para CSVs oficiais do Samsung Health (`com.samsung.shealth.step_daily_trend.*.csv`, `pedometer_day_summary`, `com.samsung.shealth.sleep.*.csv`), CSV genérico, JSON e geradores de 30 dias de exemplo.
-- `app/api.py`: API HTTP / Webhook em **FastAPI** (`/api/v1/steps`, `/api/v1/steps/quick`, `/api/v1/analytics/steps-sleep`, `/api/v1/sleep` e `/api/v1/sleep/readiness`).
-- `dashboard.py`: Painel interativo em **Streamlit** (5 abas com gráficos **Plotly**, entrada rápida de passos/sono, importador Samsung Health e guia de conexão Android).
+- `app/api.py`: API HTTP / Webhook em **FastAPI** (`/api/v1/steps`, `/api/v1/sleep`, `/api/v1/weather/*` e `/api/v1/analytics/*`).
+- `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e guia de conexão Android).
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
-- `tests/test_sleep_pipeline.py`: Testes automatizados com `pytest`.
+- `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py` e `test_weather_pipeline.py`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`).
 
 ## Como Executar Localmente
 
@@ -65,12 +67,17 @@ python -m pytest -v
 - `GET /api/v1/analytics/steps-sleep` — Cruzamento estatístico entre Passos Diários e Sono.
 - `POST /api/v1/sleep` — Recebe dados de sono e calcula eficiência/score derivados.
 - `GET /api/v1/sleep/readiness` — Índice diário de prontidão e dívida de sono 7d.
+- `POST /api/v1/weather/sync` — Sincroniza histórico recente + hoje de clima e qualidade do ar via Open-Meteo.
+- `GET /api/v1/weather/summary` — Resumo ambiental com índice de estresse térmico e variação barométrica 24h.
+- `GET /api/v1/analytics/environment-health` — Cruzamento entre clima/AQI/pressão, passos do dia e sono seguinte.
 
 ## Roadmap Evolutivo (Próximas Versões)
 
-- **v1.5 — Dados Reais de Sono**:
-  - Conexão contínua dos registros reais de sono (HRV, FC de repouso e estágios) do Samsung Health / Health Connect para enriquecer o cruzamento Passos × Sono.
-- **v2 — Telemetria de Corrida & Clima**:
-  - Coleta automatizada da API do **Strava** (distância, pace, GAP, FC, cadência, streams) via Python / GitHub Actions.
-  - Cruzamento com meteorologia horária real da API **Open-Meteo** usando as coordenadas da corrida ou fallback para **Florianópolis**, incluindo Ponto de Orvalho (*Dew Point*), Temperatura Aparente e Vento.
-  - Modelagem combinada de **ACWR (TRIMP & Volume via EWMA 7d/28d)**, **Impacto Térmico no Pace**, **Efficiency Factor** e **Prontidão Integrada (Sono + Passos + Carga de Treino)**.
+- **v1.2.0 — Check-in Diário (Estresse, Índice de Hooper & Tags)**:
+  - Questionário rápido de 15s (fadiga, estresse mental, DOMS, álcool, cafeína e sintomas/lesões).
+- **v1.3.0 — Exercícios Recentes (sRPE, TRIMP & Strava / Samsung Health)**:
+  - Tabela de treinos, carga interna (sRPE/TRIMP), ACWR de treino e integração com Strava.
+- **v1.4.0 — Alimentação, Hidratação & Biometria**:
+  - Consumo hídrico (`ml`), macros/qualidade alimentar, horário da última refeição e peso/composição corporal.
+- **v2.0.0 — Motor Preditivo Integrado**:
+  - Modelagem combinada de prontidão, impacto térmico no pace e alertas precoces de fadiga ou queda de imunidade.
