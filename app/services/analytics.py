@@ -4,7 +4,7 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
-from app.models import DailyStepsLog, SleepLog
+from app.models import DailyStepsLog, DailyWeatherLog, SleepLog
 
 ANALYTICS_COLUMNS = [
     "sleep_date",
@@ -589,5 +589,299 @@ def build_steps_sleep_relation(
         "corr_steps_to_next_deep": corr_steps_to_next_deep,
         "corr_steps_to_next_hrv": corr_steps_to_next_hrv,
         "corr_steps_to_next_rhr": corr_steps_to_next_rhr,
+        "insights": insights,
+    }
+
+
+WEATHER_ANALYTICS_COLUMNS = [
+    "weather_date",
+    "location_name",
+    "latitude",
+    "longitude",
+    "temp_mean_c",
+    "temp_max_c",
+    "temp_min_c",
+    "apparent_temp_mean_c",
+    "humidity_mean_pct",
+    "dew_point_mean_c",
+    "wind_speed_max_kmh",
+    "wind_direction_deg",
+    "surface_pressure_hpa",
+    "pressure_delta_24h",
+    "precipitation_mm",
+    "uv_index_max",
+    "pm2_5_mean",
+    "pm10_mean",
+    "ozone_mean",
+    "us_aqi_max",
+    "thermal_stress_score",
+    "thermal_stress_ewma_7d",
+    "source",
+]
+
+
+def build_weather_analytics_df(logs: list[DailyWeatherLog]) -> pd.DataFrame:
+    """Constrói DataFrame climático ordenado com Δ pressão 24h e EWMA 7d de estresse."""
+    if not logs:
+        return pd.DataFrame(columns=WEATHER_ANALYTICS_COLUMNS)
+
+    rows = [
+        {
+            "weather_date": log.weather_date,
+            "location_name": log.location_name,
+            "latitude": log.latitude,
+            "longitude": log.longitude,
+            "temp_mean_c": log.temp_mean_c,
+            "temp_max_c": log.temp_max_c,
+            "temp_min_c": log.temp_min_c,
+            "apparent_temp_mean_c": log.apparent_temp_mean_c,
+            "humidity_mean_pct": log.humidity_mean_pct,
+            "dew_point_mean_c": log.dew_point_mean_c,
+            "wind_speed_max_kmh": log.wind_speed_max_kmh,
+            "wind_direction_deg": log.wind_direction_deg,
+            "surface_pressure_hpa": log.surface_pressure_hpa,
+            "precipitation_mm": log.precipitation_mm,
+            "uv_index_max": log.uv_index_max,
+            "pm2_5_mean": log.pm2_5_mean,
+            "pm10_mean": log.pm10_mean,
+            "ozone_mean": log.ozone_mean,
+            "us_aqi_max": log.us_aqi_max,
+            "thermal_stress_score": log.thermal_stress_score,
+            "source": log.source,
+        }
+        for log in logs
+    ]
+
+    df = pd.DataFrame(rows)
+    df["weather_date_dt"] = pd.to_datetime(df["weather_date"])
+    df = df.sort_values("weather_date_dt").reset_index(drop=True)
+
+    df["pressure_delta_24h"] = pd.to_numeric(df["surface_pressure_hpa"], errors="coerce").diff().round(1)
+    df["thermal_stress_ewma_7d"] = (
+        pd.to_numeric(df["thermal_stress_score"], errors="coerce")
+        .ewm(span=7, adjust=False, ignore_na=True)
+        .mean()
+        .round(1)
+    )
+    df = df.drop(columns=["weather_date_dt"])
+    return df
+
+
+def _opt_float(row: pd.Series, col: str) -> float | None:
+    val = row.get(col)
+    return round(float(val), 2) if pd.notna(val) else None
+
+
+def compute_weather_summary(df: pd.DataFrame) -> dict:
+    """Resume condições climáticas recentes, Δ pressão barométrica e alertas ambientais."""
+    if df.empty:
+        return {
+            "has_data": False,
+            "latest_date": None,
+            "location_name": None,
+            "temp_mean_c": None,
+            "temp_max_c": None,
+            "apparent_temp_mean_c": None,
+            "dew_point_mean_c": None,
+            "humidity_mean_pct": None,
+            "wind_speed_max_kmh": None,
+            "surface_pressure_hpa": None,
+            "pressure_delta_24h": None,
+            "uv_index_max": None,
+            "pm2_5_mean": None,
+            "us_aqi_max": None,
+            "thermal_stress_score": None,
+            "thermal_stress_ewma_7d": None,
+            "status_label": "⚪ Sem dados climáticos sincronizados ainda",
+            "status_color": "gray",
+            "insights": [
+                "Clique em 'Sincronizar Clima Real Agora (Open-Meteo)' para coletar o histórico de Florianópolis."
+            ],
+        }
+
+    latest = df.iloc[-1]
+    stress = float(latest["thermal_stress_score"]) if pd.notna(latest["thermal_stress_score"]) else 0.0
+
+    if stress < 35.0:
+        status_label = "🟢 Condições Favoráveis para Treino & Recuperação"
+        status_color = "green"
+    elif stress < 65.0:
+        status_label = "🟡 Estresse Ambiental Moderado — Atenção à Hidratação / Horário"
+        status_color = "orange"
+    else:
+        status_label = "🔴 Estresse Térmico / Ambiental Elevado — Reduzir Intensidade e Reforçar Hidratação"
+        status_color = "red"
+
+    insights: list[str] = []
+    dp = _opt_float(latest, "dew_point_mean_c")
+    if dp is not None:
+        if dp >= 20.0:
+            insights.append(
+                f"Ponto de orvalho elevado ({dp:.1f}°C): alta carga de umidade prejudica a dissipação de calor e eleva a FC."
+            )
+        elif dp < 13.0:
+            insights.append(
+                f"Ponto de orvalho confortável ({dp:.1f}°C): clima seco favorece o controle de temperatura corporal."
+            )
+
+    p_delta = _opt_float(latest, "pressure_delta_24h")
+    if p_delta is not None and p_delta <= -5.0:
+        insights.append(
+            f"Queda barométrica acentuada em 24h ({p_delta:+.1f} hPa): atenção a sensibilidade articular, dor de cabeça ou mudança brusca de tempo."
+        )
+
+    uv = _opt_float(latest, "uv_index_max")
+    if uv is not None and uv >= 8.0:
+        insights.append(
+            f"Índice UV muito alto ({uv:.1f}): prefira correr antes das 9h ou após as 16h30 com proteção solar."
+        )
+
+    aqi = _opt_float(latest, "us_aqi_max")
+    if aqi is not None and aqi > 50.0:
+        insights.append(
+            f"Qualidade do ar moderada/elevada (US AQI {aqi:.0f}): pode aumentar o esforço respiratório em treinos intensos."
+        )
+
+    if not insights:
+        insights.append("Parâmetros atmosféricos e qualidade do ar dentro da faixa confortável para atividades ao ar livre.")
+
+    return {
+        "has_data": True,
+        "latest_date": str(latest["weather_date"]),
+        "location_name": str(latest["location_name"]),
+        "temp_mean_c": _opt_float(latest, "temp_mean_c"),
+        "temp_max_c": _opt_float(latest, "temp_max_c"),
+        "apparent_temp_mean_c": _opt_float(latest, "apparent_temp_mean_c"),
+        "dew_point_mean_c": dp,
+        "humidity_mean_pct": _opt_float(latest, "humidity_mean_pct"),
+        "wind_speed_max_kmh": _opt_float(latest, "wind_speed_max_kmh"),
+        "surface_pressure_hpa": _opt_float(latest, "surface_pressure_hpa"),
+        "pressure_delta_24h": p_delta,
+        "uv_index_max": uv,
+        "pm2_5_mean": _opt_float(latest, "pm2_5_mean"),
+        "us_aqi_max": aqi,
+        "thermal_stress_score": round(stress, 1),
+        "thermal_stress_ewma_7d": _opt_float(latest, "thermal_stress_ewma_7d"),
+        "status_label": status_label,
+        "status_color": status_color,
+        "insights": insights,
+    }
+
+
+def build_environment_health_relation(
+    weather_logs: list[DailyWeatherLog],
+    steps_logs: list[DailyStepsLog],
+    sleep_logs: list[SleepLog],
+) -> dict:
+    """Cruza variáveis ambientais (clima/AQI/pressão) com passos do dia e sono seguinte."""
+    weather_df = build_weather_analytics_df(weather_logs)
+    steps_df = build_steps_analytics_df(steps_logs)
+    sleep_df = build_sleep_analytics_df(sleep_logs)
+
+    has_weather = not weather_df.empty
+    has_steps = not steps_df.empty
+    has_sleep = not sleep_df.empty
+
+    empty_cols = [
+        "date",
+        "thermal_stress_score",
+        "dew_point_mean_c",
+        "surface_pressure_hpa",
+        "us_aqi_max",
+        "steps_count",
+        "next_sleep_hours",
+        "next_sleep_score",
+        "next_hrv",
+    ]
+    if not has_weather:
+        return {
+            "df": pd.DataFrame(columns=empty_cols),
+            "has_weather": False,
+            "has_steps": has_steps,
+            "has_sleep": has_sleep,
+            "paired_steps_days": 0,
+            "paired_sleep_days": 0,
+            "corr_thermal_to_steps": None,
+            "corr_dewpoint_to_sleep": None,
+            "corr_pressure_to_sleep": None,
+            "insights": [
+                "Sincronize o clima da sua região para analisar como temperatura, ponto de orvalho e pressão se relacionam com seus passos e sono."
+            ],
+        }
+
+    w_part = weather_df[
+        [
+            "weather_date",
+            "thermal_stress_score",
+            "dew_point_mean_c",
+            "surface_pressure_hpa",
+            "us_aqi_max",
+        ]
+    ].rename(columns={"weather_date": "date"})
+    w_part["date"] = pd.to_datetime(w_part["date"]).dt.date
+
+    if has_steps:
+        s_part = steps_df[["step_date", "steps_count"]].rename(columns={"step_date": "date"})
+        s_part["date"] = pd.to_datetime(s_part["date"]).dt.date
+    else:
+        s_part = pd.DataFrame(columns=["date", "steps_count"])
+
+    if has_sleep:
+        sl_part = sleep_df[["sleep_date", "duration_hours", "sleep_score", "hrv_rmssd"]].copy()
+        sl_part["date"] = pd.to_datetime(sl_part["sleep_date"]).dt.date.apply(
+            lambda d: d - timedelta(days=1)
+        )
+        sl_part = sl_part.drop(columns=["sleep_date"]).rename(
+            columns={
+                "duration_hours": "next_sleep_hours",
+                "sleep_score": "next_sleep_score",
+                "hrv_rmssd": "next_hrv",
+            }
+        )
+    else:
+        sl_part = pd.DataFrame(columns=["date", "next_sleep_hours", "next_sleep_score", "next_hrv"])
+
+    merged = pd.merge(w_part, s_part, on="date", how="left")
+    merged = pd.merge(merged, sl_part, on="date", how="left")
+    merged = merged.sort_values("date").reset_index(drop=True)
+
+    paired_steps = int(merged[["thermal_stress_score", "steps_count"]].dropna().shape[0])
+    paired_sleep = int(merged[["dew_point_mean_c", "next_sleep_hours"]].dropna().shape[0])
+
+    corr_thermal_to_steps = _safe_correlation(merged["thermal_stress_score"], merged["steps_count"])
+    corr_dewpoint_to_sleep = _safe_correlation(merged["dew_point_mean_c"], merged["next_sleep_hours"])
+    corr_pressure_to_sleep = _safe_correlation(merged["surface_pressure_hpa"], merged["next_sleep_hours"])
+
+    insights: list[str] = []
+    if paired_steps == 0 and paired_sleep == 0:
+        insights.append(
+            f"Clima sincronizado para {len(w_part)} dia(s). Registre passos ou sono nas mesmas datas para liberar as correlações."
+        )
+    else:
+        if corr_thermal_to_steps is not None and abs(corr_thermal_to_steps) >= 0.3:
+            direction = "negativa" if corr_thermal_to_steps < 0 else "positiva"
+            insights.append(
+                f"Correlação {direction} entre estresse térmico e passos do dia (r = {corr_thermal_to_steps:+.2f})."
+            )
+        if corr_dewpoint_to_sleep is not None and abs(corr_dewpoint_to_sleep) >= 0.3:
+            direction = "negativa" if corr_dewpoint_to_sleep < 0 else "positiva"
+            insights.append(
+                f"Correlação {direction} entre ponto de orvalho e duração do sono seguinte (r = {corr_dewpoint_to_sleep:+.2f})."
+            )
+        if not insights:
+            insights.append(
+                f"Cruzamento ambiental ativo ({paired_steps} dia(s) com passos e {paired_sleep} dia(s) com sono seguinte)."
+            )
+
+    return {
+        "df": merged,
+        "has_weather": True,
+        "has_steps": has_steps,
+        "has_sleep": has_sleep,
+        "paired_steps_days": paired_steps,
+        "paired_sleep_days": paired_sleep,
+        "corr_thermal_to_steps": corr_thermal_to_steps,
+        "corr_dewpoint_to_sleep": corr_dewpoint_to_sleep,
+        "corr_pressure_to_sleep": corr_pressure_to_sleep,
         "insights": insights,
     }

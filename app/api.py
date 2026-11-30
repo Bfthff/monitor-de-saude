@@ -3,20 +3,33 @@
 from contextlib import asynccontextmanager
 from datetime import date
 import hmac
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db, init_db
-from app.schemas import SleepBatchIn, SleepIn, SleepOut, StepsBatchIn, StepsIn, StepsOut
+from app.schemas import (
+    SleepBatchIn,
+    SleepIn,
+    SleepOut,
+    StepsBatchIn,
+    StepsIn,
+    StepsOut,
+    WeatherIn,
+    WeatherOut,
+    WeatherSyncRequest,
+)
 from app.services.analytics import (
+    build_environment_health_relation,
     build_sleep_analytics_df,
     build_steps_analytics_df,
     build_steps_sleep_relation,
+    build_weather_analytics_df,
     compute_readiness_summary,
     compute_steps_summary,
+    compute_weather_summary,
 )
 from app.services.sleep_service import (
     delete_sleep_log_by_date,
@@ -30,6 +43,12 @@ from app.services.steps_service import (
     upsert_steps_batch,
     upsert_steps_log,
 )
+from app.services.weather_service import (
+    delete_weather_log_by_date,
+    list_weather_logs,
+    sync_weather_from_open_meteo,
+    upsert_weather_log,
+)
 
 
 @asynccontextmanager
@@ -40,9 +59,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Monitor de Desempenho & Sono - API v1",
-    description="Webhook HTTP e API REST para coleta de sono e recuperação (Samsung Health / Health Connect).",
-    version="1.0.0",
+    title="Monitor de Desempenho & Saúde - API v1.1",
+    description="Webhook HTTP e API REST para Passos, Sono e Clima/Qualidade do Ar (Open-Meteo).",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -68,9 +87,9 @@ def root_redirect() -> RedirectResponse:
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    """Verifica disponibilidade da API."""
-    return {"status": "ok", "version": "1.0.0", "module": "sleep_v1"}
+def health_check() -> dict:
+    """Verifica disponibilidade da API e módulos ativos."""
+    return {"status": "ok", "version": "1.1.0", "modules": ["sleep", "steps", "weather"]}
 
 
 @app.post(
@@ -238,6 +257,21 @@ def get_steps_summary(
     return compute_steps_summary(df, target_steps=target_steps)
 
 
+def _serialize_relation_df(relation: dict) -> dict:
+    """Converte o DataFrame de cruzamento em lista JSON segura (sem NaN)."""
+    rel_df = relation.pop("df")
+    if not rel_df.empty:
+        clean_df = rel_df.astype(object).where(pd.notna(rel_df), None)
+        records_out = clean_df.to_dict(orient="records")
+        for row in records_out:
+            if row.get("date") is not None:
+                row["date"] = str(row["date"])
+    else:
+        records_out = []
+    relation["records"] = records_out
+    return relation
+
+
 @app.get(
     "/api/v1/analytics/steps-sleep",
     dependencies=[Depends(verify_api_key)],
@@ -256,18 +290,109 @@ def get_steps_sleep_relation(
         target_steps=cfg.STEPS_TARGET,
         target_sleep_hours=cfg.SLEEP_TARGET_HOURS,
     )
-    rel_df = relation.pop("df")
-    if not rel_df.empty:
-        clean_df = rel_df.astype(object).where(pd.notna(rel_df), None)
-        records_out = clean_df.to_dict(orient="records")
-        for row in records_out:
-            if row.get("date") is not None:
-                row["date"] = str(row["date"])
-    else:
-        records_out = []
+    return _serialize_relation_df(relation)
 
-    relation["records"] = records_out
-    return relation
+
+@app.get(
+    "/api/v1/analytics/environment-health",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_environment_health_relation(
+    limit: int = Query(default=90, ge=1, le=1000),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Cruza condições ambientais (clima/AQI/pressão) com passos e sono seguinte."""
+    weather_records = list_weather_logs(db, limit=limit)
+    steps_records = list_steps_logs(db, limit=limit)
+    sleep_records = list_sleep_logs(db, limit=limit)
+    relation = build_environment_health_relation(weather_records, steps_records, sleep_records)
+    return _serialize_relation_df(relation)
+
+
+@app.post(
+    "/api/v1/weather/sync",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def sync_weather(
+    payload: WeatherSyncRequest = Body(default_factory=WeatherSyncRequest),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Sincroniza histórico recente + hoje de clima e qualidade do ar via Open-Meteo."""
+    saved = sync_weather_from_open_meteo(
+        db,
+        days=payload.days,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        location_name=payload.location_name,
+    )
+    location = saved[-1].location_name if saved else (payload.location_name or get_settings().DEFAULT_LOCATION_NAME)
+    return {
+        "synced": len(saved),
+        "location": location,
+        "records": [WeatherOut.model_validate(item) for item in saved],
+    }
+
+
+@app.post(
+    "/api/v1/weather",
+    response_model=WeatherOut,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def ingest_weather(
+    payload: WeatherIn,
+    db: Session = Depends(get_db),
+) -> WeatherOut:
+    """Insere ou atualiza manualmente o registro climático de uma data."""
+    record = upsert_weather_log(db, payload, raw_json=payload.model_dump_json())
+    return WeatherOut.model_validate(record)
+
+
+@app.get(
+    "/api/v1/weather",
+    response_model=list[WeatherOut],
+    dependencies=[Depends(verify_api_key)],
+)
+def get_weather_history(
+    limit: int = Query(default=90, ge=1, le=1000),
+    db: Session = Depends(get_db),
+) -> list[WeatherOut]:
+    """Lista os registros climáticos recentes ordenados do mais novo para o mais antigo."""
+    records = list_weather_logs(db, limit=limit)
+    return [WeatherOut.model_validate(item) for item in records]
+
+
+@app.get(
+    "/api/v1/weather/summary",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_weather_summary(
+    limit: int = Query(default=90, ge=1, le=1000),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Retorna o resumo ambiental atual, variação de pressão 24h e alertas térmicos."""
+    records = list_weather_logs(db, limit=limit)
+    df = build_weather_analytics_df(records)
+    return compute_weather_summary(df)
+
+
+@app.delete(
+    "/api/v1/weather/{weather_date}",
+    dependencies=[Depends(verify_api_key)],
+)
+def delete_weather(
+    weather_date: date,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Remove o registro climático de uma data específica."""
+    deleted = delete_weather_log_by_date(db, weather_date)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Nenhum registro climático encontrado para {weather_date}.",
+        )
+    return {"deleted": True, "weather_date": str(weather_date)}
 
 
 @app.delete(
