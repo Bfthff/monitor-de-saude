@@ -1,6 +1,6 @@
-# Monitor de Saúde e Desempenho (v1.1.0)
+# Monitor de Saúde e Desempenho (v1.1.1)
 
-Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
+Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
 Projetado para rodar localmente com **SQLite** e migrar sem alterações de código para **PostgreSQL (Supabase / Neon)** apenas configurando `DATABASE_URL` no `.env`.
 
@@ -8,18 +8,19 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 
 - `app/config.py`: Carregamento de variáveis de ambiente (`.env`), metas padrão (`SLEEP_TARGET_HOURS`, `STEPS_TARGET`) e localização padrão (`DEFAULT_LOCATION_NAME`, `DEFAULT_LAT`, `DEFAULT_LON`).
 - `app/database.py`: Conexão SQLAlchemy 2.0 (SQLite local ou PostgreSQL via `DATABASE_URL`).
-- `app/models.py`: Tabelas `daily_steps`, `sleep_logs` e `daily_weather` (clima, ponto de orvalho, pressão barométrica, UV, `PM2.5`, `PM10`, Ozônio e `US AQI`).
+- `app/models.py`: Tabelas `daily_steps`, `sleep_logs`, `daily_weather` e `webhook_events` (auditoria dos envios automáticos do celular).
 - `app/schemas.py`: Validação Pydantic flexível para passos (`StepsIn`, `StepsOut`, `StepsBatchIn`), sono (`SleepIn`, `SleepOut`, `SleepBatchIn`, `SleepStageItem`) e clima (`WeatherIn`, `WeatherOut`, `WeatherSyncRequest`).
 - `app/services/steps_service.py`: Upsert diário de passos por `step_date`, importação em lote e consultas.
 - `app/services/sleep_service.py`: Upsert diário de sono por `sleep_date` e cálculo automático de métricas derivadas.
+- `app/services/hc_webhook_service.py`: Adaptador idempotente para payloads do app Android **HC Webhook** (passos por intervalo, sono com estágios, FC de repouso, distância e calorias).
 - `app/services/weather_service.py`: Coleta automática na **Open-Meteo** (Previsão/Histórico + Qualidade do Ar horária) e cálculo do **Índice de Estresse Ambiental (0–100)**.
 - `app/services/analytics.py`: Séries temporais com **EWMA 7d vs. 28d**, **ACWR de Passos**, dívida de sono acumulada 7d, baselines autonômicas ($\mu \pm 1\sigma$), Δ pressão barométrica 24h, índice de **Prontidão Diária** e cruzamentos **Passos × Sono** e **Clima × Saúde**.
 - `app/services/importers.py`: Parsers para CSVs oficiais do Samsung Health (`com.samsung.shealth.step_daily_trend.*.csv`, `pedometer_day_summary`, `com.samsung.shealth.sleep.*.csv`), CSV genérico, JSON e geradores de 30 dias de exemplo.
-- `app/api.py`: API HTTP / Webhook em **FastAPI** (`/api/v1/steps`, `/api/v1/sleep`, `/api/v1/weather/*` e `/api/v1/analytics/*`).
-- `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e guia de conexão Android).
+- `app/api.py`: API HTTP / Webhook em **FastAPI** (`/api/v1/webhooks/hc-webhook`, `/api/v1/steps`, `/api/v1/sleep`, `/api/v1/weather/*` e `/api/v1/analytics/*`).
+- `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e monitor ao vivo do **HC Webhook**).
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
-- `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py` e `test_weather_pipeline.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`).
+- `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`).
 
 ## Como Executar Localmente
 
@@ -61,6 +62,8 @@ python -m pytest -v
 
 ## Endpoints Principais (Celular Android / Webhook)
 
+- `POST /api/v1/webhooks/hc-webhook` — Receptor automático do app Android **HC Webhook** (passos, sono com estágios, FC de repouso, distância e calorias).
+- `GET /api/v1/webhooks/logs` — Auditoria dos últimos envios recebidos pelo webhook.
 - `POST /api/v1/steps` — Recebe JSON de passos (ex: `{"steps": 9450}`) e atualiza a data correspondente.
 - `POST /api/v1/steps/quick?steps=8500` — Envio rápido via query string para automações Android (MacroDroid / Tasker / HTTP Shortcuts).
 - `GET /api/v1/steps/summary` — Resumo com EWMA 7d/28d e ACWR de passos.

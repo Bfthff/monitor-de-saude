@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 import hmac
+from typing import Any
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 import pandas as pd
@@ -49,6 +50,10 @@ from app.services.weather_service import (
     sync_weather_from_open_meteo,
     upsert_weather_log,
 )
+from app.services.hc_webhook_service import (
+    list_webhook_events,
+    process_hc_webhook_payload,
+)
 
 
 @asynccontextmanager
@@ -59,9 +64,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Monitor de Desempenho & Saúde - API v1.1",
-    description="Webhook HTTP e API REST para Passos, Sono e Clima/Qualidade do Ar (Open-Meteo).",
-    version="1.1.0",
+    title="Monitor de Desempenho & Saúde - API v1.1.1",
+    description="Webhook HTTP e API REST para Passos, Sono, Clima/Qualidade do Ar e HC Webhook Android.",
+    version="1.1.1",
     lifespan=lifespan,
 )
 
@@ -89,7 +94,7 @@ def root_redirect() -> RedirectResponse:
 @app.get("/health")
 def health_check() -> dict:
     """Verifica disponibilidade da API e módulos ativos."""
-    return {"status": "ok", "version": "1.1.0", "modules": ["sleep", "steps", "weather"]}
+    return {"status": "ok", "version": "1.1.1", "modules": ["sleep", "steps", "weather", "hc_webhook"]}
 
 
 @app.post(
@@ -411,3 +416,41 @@ def delete_steps(
             detail=f"Nenhum registro de passos encontrado para {step_date}.",
         )
     return {"deleted": True, "step_date": str(step_date)}
+
+
+@app.post(
+    "/api/v1/webhooks/hc-webhook",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def receive_hc_webhook(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Recebe payloads automáticos do app Android HC Webhook (Passos, Sono, FC, Distância)."""
+    return process_hc_webhook_payload(db, payload)
+
+
+@app.get(
+    "/api/v1/webhooks/logs",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_webhook_logs(
+    limit: int = Query(default=10, ge=1, le=50),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Lista os últimos eventos recebidos pelos webhooks para diagnóstico."""
+    events = list_webhook_events(db, limit=limit)
+    return [
+        {
+            "id": ev.id,
+            "received_at": ev.received_at.isoformat(),
+            "source": ev.source,
+            "status": ev.status,
+            "steps_synced": ev.steps_synced,
+            "sleep_synced": ev.sleep_synced,
+            "summary": ev.summary,
+            "raw_payload": ev.raw_payload,
+        }
+        for ev in events
+    ]
