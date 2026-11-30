@@ -1,4 +1,4 @@
-# Monitor de Saúde e Desempenho (v1.1.1)
+# Monitor de Saúde e Desempenho (v1.1.2)
 
 Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
@@ -20,7 +20,7 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 - `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e monitor ao vivo do **HC Webhook**).
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
 - `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.1.2`).
 
 ## Como Executar Localmente
 
@@ -62,7 +62,7 @@ python -m pytest -v
 
 ## Endpoints Principais (Celular Android / Webhook)
 
-- `POST /api/v1/webhooks/hc-webhook` — Receptor automático do app Android **HC Webhook** (passos, sono com estágios, FC de repouso, distância e calorias).
+- `POST /api/v1/webhooks/hc-webhook` — Receptor automático do app Android **HC Webhook** (passos cumulativos/intervalos, sono com estágios, FC de repouso, distância e calorias; aceita `X-API-Key` ou `?api_key=`).
 - `GET /api/v1/webhooks/logs` — Auditoria dos últimos envios recebidos pelo webhook.
 - `POST /api/v1/steps` — Recebe JSON de passos (ex: `{"steps": 9450}`) e atualiza a data correspondente.
 - `POST /api/v1/steps/quick?steps=8500` — Envio rápido via query string para automações Android (MacroDroid / Tasker / HTTP Shortcuts).

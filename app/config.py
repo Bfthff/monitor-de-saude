@@ -32,6 +32,8 @@ class Settings:
     DEFAULT_LOCATION_NAME: str
     DEFAULT_LAT: float
     DEFAULT_LON: float
+    PUBLIC_API_URL: str
+    AUTO_WEATHER_SYNC_HOURS: int
 
 
 def get_settings() -> Settings:
@@ -51,6 +53,8 @@ def get_settings() -> Settings:
         or "Florianópolis",
         DEFAULT_LAT=float(os.getenv("DEFAULT_LAT", "-27.6775")),
         DEFAULT_LON=float(os.getenv("DEFAULT_LON", "-48.4828")),
+        PUBLIC_API_URL=os.getenv("PUBLIC_API_URL", "").strip().rstrip("/"),
+        AUTO_WEATHER_SYNC_HOURS=int(os.getenv("AUTO_WEATHER_SYNC_HOURS", "0")),
     )
 
 
