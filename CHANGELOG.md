@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.8] - 2026-12-01
+### Modificado
+- **Tipografia Técnica, Gradiente de Fundo e Separação em 3 Páginas (`app/ui_theme.py`, `dashboard.py`)**:
+  - Tipografia atualizada para **Barlow Condensed** (títulos e KPIs), **Barlow** (UI) e **IBM Plex Mono** (labels, badges e tabelas) carregada via `<link>` do Google Fonts e aplicada aos gráficos Plotly.
+  - Adicionado gradiente radial multicamadas no fundo (`bg_gradient` para modos dark e light) e cartões translúcidos (`surface_glass` + `backdrop-filter: blur(10px)`).
+  - Separação real em **3 páginas independentes** via `st.segmented_control` global (**Visão Geral**, **Telemetria**, **Dados & Conexões**), cada uma com cabeçalho próprio (`render_page_header`) e controles específicos.
+  - Removidos todos os blocos de texto explicativo e notas automáticas com aparência de IA; substituído o hero textual por `render_summary_strip` com 4 indicadores numéricos diretos (`PRONTIDÃO`, `CARGA (ACWR)`, `AMBIENTE`, `CORRELAÇÃO (r)`).
+
 ## [v1.1.7] - 2026-12-01
 ### Modificado
 - **Restauração das Cores Semânticas com Pontuações Objetivas (`app/ui_theme.py`, `dashboard.py`)**:

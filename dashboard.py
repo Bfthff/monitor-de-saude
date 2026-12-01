@@ -1,4 +1,4 @@
-"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.7)."""
+"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.8)."""
 
 from __future__ import annotations
 
@@ -62,8 +62,9 @@ from app.ui_theme import (
     render_brand_header,
     render_correlation_matrix,
     render_empty_state,
-    render_hero_insight_card,
     render_metric_card,
+    render_page_header,
+    render_summary_strip,
 )
 
 st.set_page_config(
@@ -81,10 +82,16 @@ PERIOD_DAYS: dict[str, int] = {
     "1A": 365,
 }
 
+PAGES: list[str] = ["Visão Geral", "Telemetria", "Dados & Conexões"]
+
 
 def _init_session_state() -> None:
     st.session_state.setdefault("theme", "dark")
+    st.session_state.setdefault("active_page", "Visão Geral")
     st.session_state.setdefault("period_key", "30D")
+    st.session_state.setdefault("telemetry_discipline", "PASSOS")
+    st.session_state.setdefault("telemetry_period", "30D")
+    st.session_state.setdefault("data_section", "Samsung Health")
     st.session_state.setdefault("complete_days_only", False)
     st.session_state.setdefault("corr_var_a", "PAS")
     st.session_state.setdefault("corr_var_b", "SON")
@@ -164,115 +171,99 @@ def _build_unified_daily_df(
     return _reindex_daily_gaps(merged, "date")
 
 
-def _select_hero_narrative(
+def _build_summary_strip_items(
     steps_sum: dict[str, Any],
     sleep_sum: dict[str, Any],
     weather_sum: dict[str, Any],
     steps_sleep_rel: dict[str, Any],
     env_rel: dict[str, Any],
-) -> dict[str, Any]:
-    """Build deterministic HeroInsightCard narrative from verified telemetry correlations."""
-    paired_sleep_steps = int(steps_sleep_rel.get("paired_morning_days") or 0)
-    paired_next = int(steps_sleep_rel.get("paired_next_days") or 0)
-    paired_env = int(env_rel.get("paired_steps_days") or 0)
-    max_paired = max(paired_sleep_steps, paired_next, paired_env)
+    theme_name: str,
+) -> list[dict[str, Any]]:
+    t = get_theme(theme_name)
 
-    candidates: list[tuple[float, str, str, str, str, str, str, str, int]] = []
+    # 1. Prontidão
+    readiness = sleep_sum.get("readiness_score") if sleep_sum.get("has_data") else None
+    sleep_lbl = sleep_sum.get("status_label", "") if sleep_sum.get("has_data") else ""
+    sleep_kind = _status_kind_from_label(sleep_lbl)
+    if sleep_kind == "neutral" and readiness is not None:
+        sleep_kind = "positive" if float(readiness) >= 75 else ("warning" if float(readiness) >= 50 else "negative")
 
+    # 2. Carga (ACWR)
+    acwr = steps_sum.get("steps_acwr") if steps_sum.get("has_data") else None
+    steps_lbl = steps_sum.get("status_label", "") if steps_sum.get("has_data") else ""
+    steps_kind = _status_kind_from_label(steps_lbl)
+
+    # 3. Ambiente
+    stress = weather_sum.get("thermal_stress_score") if weather_sum.get("has_data") else None
+    temp_c = weather_sum.get("temp_mean_c") if weather_sum.get("has_data") else None
+    if stress is not None:
+        env_kind = "positive" if float(stress) <= 35 else ("warning" if float(stress) <= 65 else "negative")
+    else:
+        env_kind = "neutral"
+
+    # 4. Correlação líder (objetiva)
+    paired_candidates: list[tuple[float, str, float, int]] = []
+    p_s2s = int(steps_sleep_rel.get("paired_morning_days") or 0)
     r_s2s = steps_sleep_rel.get("corr_sleep_to_steps")
-    if r_s2s is not None and paired_sleep_steps >= 7:
-        candidates.append((
-            abs(r_s2s),
-            "INSIGHT AUTOMÁTICO // SONO × PASSOS",
-            "Relação estatística entre",
-            "sono e volume de passos.",
-            f"Em {paired_sleep_steps} dias pareados, a duração do sono apresentou correlação r = {r_s2s:+.2f} com o volume diário de passos.",
-            "CORRELAÇÃO (r)",
-            f"{r_s2s:+.2f}",
-            f"n={paired_sleep_steps} · {'direta' if r_s2s >= 0 else 'inversa'}",
-            paired_sleep_steps,
-        ))
+    if r_s2s is not None and p_s2s >= 7:
+        paired_candidates.append((abs(float(r_s2s)), "SON × PAS", float(r_s2s), p_s2s))
 
+    p_next = int(steps_sleep_rel.get("paired_next_days") or 0)
     r_deep = steps_sleep_rel.get("corr_steps_to_next_deep")
-    if r_deep is not None and paired_next >= 7:
-        candidates.append((
-            abs(r_deep),
-            "INSIGHT AUTOMÁTICO // CARGA × RECUPERAÇÃO",
-            "Relação estatística entre",
-            "passos e sono profundo.",
-            f"Em {paired_next} noites pareadas, o volume diário de passos teve correlação r = {r_deep:+.2f} com os minutos de sono profundo.",
-            "CORRELAÇÃO (r)",
-            f"{r_deep:+.2f}",
-            f"n={paired_next} · {'direta' if r_deep >= 0 else 'inversa'}",
-            paired_next,
-        ))
+    if r_deep is not None and p_next >= 7:
+        paired_candidates.append((abs(float(r_deep)), "PAS × PRO", float(r_deep), p_next))
 
+    p_env = int(env_rel.get("paired_steps_days") or 0)
     r_clim = env_rel.get("corr_thermal_to_steps")
-    if r_clim is not None and paired_env >= 7:
-        candidates.append((
-            abs(r_clim),
-            "INSIGHT AUTOMÁTICO // CLIMA × VOLUME",
-            "Relação estatística entre",
-            "índice ambiental e passos.",
-            f"Cruzamento Open-Meteo × passos em {paired_env} dias aponta correlação r = {r_clim:+.2f} para carga térmica.",
-            "CORRELAÇÃO (r)",
-            f"{r_clim:+.2f}",
-            f"n={paired_env} · {'direta' if r_clim >= 0 else 'inversa'}",
-            paired_env,
-        ))
+    if r_clim is not None and p_env >= 7:
+        paired_candidates.append((abs(float(r_clim)), "CLI × PAS", float(r_clim), p_env))
 
-    if candidates:
-        candidates.sort(key=lambda item: item[0], reverse=True)
-        _, eyebrow, plain, emph, sub, m_lbl, m_val, s_lbl, p_days = candidates[0]
-        kind = "positive" if m_val.startswith("+") else ("negative" if m_val.startswith("-") else "neutral")
-        return {
-            "eyebrow": eyebrow,
-            "headline_plain": plain,
-            "headline_emphasis": emph,
-            "subtitle": sub,
-            "metric_label": m_lbl,
-            "metric_value": m_val,
-            "status_label": s_lbl,
-            "status_kind": kind,
-            "paired_days": p_days,
-        }
+    if paired_candidates:
+        paired_candidates.sort(key=lambda item: item[0], reverse=True)
+        _, corr_pair, corr_val, corr_n = paired_candidates[0]
+        corr_str = f"{corr_val:+.2f}"
+        corr_tag = f"{corr_pair} · n={corr_n}"
+        corr_kind = "positive" if corr_val >= 0 else "negative"
+    else:
+        max_p = max(p_s2s, p_next, p_env)
+        corr_str = f"{max_p}/7"
+        corr_tag = "CALIBRANDO"
+        corr_kind = "warning"
 
-    # Calibration fallback when fewer than 7 paired days exist
-    has_steps = bool(steps_sum.get("has_data"))
-    has_sleep = bool(sleep_sum.get("has_data"))
-    if has_steps or has_sleep:
-        score = sleep_sum.get("readiness_score")
-        latest_steps = steps_sum.get("last_steps")
-        detail_parts = []
-        if has_steps and latest_steps is not None:
-            detail_parts.append(f"Último registro: {latest_steps:,} passos".replace(",", "."))
-        if has_sleep and score is not None:
-            detail_parts.append(f"Prontidão atual: {score:.0f}/100")
-        if weather_sum.get("has_data"):
-            detail_parts.append(f"Clima ({weather_sum.get('location_name')}): {weather_sum.get('temp_mean_c', 0):.1f}°C")
-        return {
-            "eyebrow": "CALIBRAÇÃO DE TELEMETRIA // BASE HISTÓRICA",
-            "headline_plain": "Coletando dias pareados para",
-            "headline_emphasis": "mapear correlações entre séries.",
-            "subtitle": " · ".join(detail_parts) or "Sincronize passos e sono para liberar o modelo estatístico (mínimo de 7 dias).",
-            "metric_label": "BASELINE",
-            "metric_value": f"{max_paired}/7",
-            "status_label": "Calibrando",
-            "status_kind": "warning",
-            "paired_days": max_paired,
-        }
-
-    return {
-        "eyebrow": "TELEMETRIA BIOMÉTRICA // PRONTO PARA INICIAR",
-        "headline_plain": "Conecte seus registros diários para",
-        "headline_emphasis": "acompanhar pontuações e séries.",
-        "subtitle": "Use '+ Registrar' para lançar um dia manualmente, importe seus arquivos do Samsung Health ou ative o webhook do Health Connect.",
-        "metric_label": "DIAS PAREADOS",
-        "metric_value": "0/7",
-        "status_label": "Sem registros",
-        "status_kind": "neutral",
-        "paired_days": 0,
-    }
+    return [
+        {
+            "label": "PRONTIDÃO",
+            "value": f"{readiness:.0f}" if readiness is not None else "—",
+            "unit": "/100",
+            "tag": clean_status_text(sleep_lbl) or "SEM DADOS",
+            "status_kind": sleep_kind,
+            "dot_color": t["sleep"],
+        },
+        {
+            "label": "CARGA (ACWR)",
+            "value": f"{acwr:.2f}" if acwr is not None else "—",
+            "unit": "RAZÃO",
+            "tag": clean_status_text(steps_lbl) or "SEM DADOS",
+            "status_kind": steps_kind,
+            "dot_color": t["steps"],
+        },
+        {
+            "label": "AMBIENTE",
+            "value": f"{stress:.0f}" if stress is not None else "—",
+            "unit": "/100",
+            "tag": f"{temp_c:.1f}°C" if temp_c is not None else "SEM DADOS",
+            "status_kind": env_kind,
+            "dot_color": t["climate"],
+        },
+        {
+            "label": "CORRELAÇÃO (r)",
+            "value": corr_str,
+            "unit": "" if paired_candidates else "DIAS",
+            "tag": corr_tag,
+            "status_kind": corr_kind,
+            "dot_color": t["brand_accent"],
+        },
+    ]
 
 
 @st.dialog("Registro Diário — QuickLog")
@@ -344,41 +335,34 @@ def _open_quick_log_drawer() -> None:
                 st.rerun()
 
 
-def _render_control_bar(theme_name: str, last_sync_txt: str) -> tuple[int, bool]:
-    """Render top brand header and ControlBar (period, complete-days toggle, theme, + Registrar)."""
-    render_brand_header(theme_name, sync_label=last_sync_txt)
+def _render_app_shell(theme_name: str, sync_label: str) -> str:
+    """Render top brand bar + global 3-page navigation bar + global actions."""
+    render_brand_header(theme_name, sync_label=sync_label)
 
-    col_period, col_complete, col_theme, col_add = st.columns([3.0, 2.2, 1.2, 1.3], vertical_alignment="center")
-    with col_period:
-        period_choice = st.segmented_control(
-            "Janela temporal",
-            options=list(PERIOD_DAYS.keys()),
-            default=st.session_state["period_key"],
+    col_nav, col_spacer, col_theme, col_add = st.columns([4.2, 2.1, 1.25, 1.35], vertical_alignment="center")
+    with col_nav:
+        selected = st.segmented_control(
+            "Página",
+            options=PAGES,
+            default=st.session_state["active_page"],
             label_visibility="collapsed",
-            key="ctrl_period",
+            key="nav_active_page",
         )
-        if period_choice and period_choice != st.session_state["period_key"]:
-            st.session_state["period_key"] = period_choice
-
-    with col_complete:
-        complete_only = st.toggle(
-            "Somente dias completos",
-            value=st.session_state["complete_days_only"],
-            key="ctrl_complete_days",
-        )
-        st.session_state["complete_days_only"] = bool(complete_only)
+        if selected and selected != st.session_state["active_page"]:
+            st.session_state["active_page"] = selected
 
     with col_theme:
         next_label = "Modo Claro" if theme_name == "dark" else "Modo Escuro"
-        if st.button(next_label, width="stretch", key="ctrl_theme_btn"):
+        if st.button(next_label, width="stretch", key="shell_theme_btn"):
             st.session_state["theme"] = "light" if theme_name == "dark" else "dark"
             st.rerun()
 
     with col_add:
-        if st.button("+ Registrar", type="primary", width="stretch", key="ctrl_quick_log_btn"):
+        if st.button("+ Registrar", type="primary", width="stretch", key="shell_quick_log_btn"):
             _open_quick_log_drawer()
 
-    return PERIOD_DAYS[st.session_state["period_key"]], bool(st.session_state["complete_days_only"])
+    st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
+    return str(st.session_state["active_page"])
 
 
 def _render_correlation_chart_panel(
@@ -456,21 +440,13 @@ def _render_correlation_chart_panel(
         has_b = col_b in unified_df.columns and unified_df[col_b].notna().any()
 
         if not has_a or not has_b:
-            missing = [VARIABLES_META[v]["label"] for v, ok in ((var_a, has_a), (var_b, has_b)) if not ok]
-            render_empty_state(
-                f"Sem dados de {', '.join(missing)} na janela atual",
-                "Variáveis manuais (Álcool, Alimentação, Peso) ou dias sem sincronização exibem estado vazio até os primeiros registros.",
-                "SELECIONE PASSOS · SONO · CLIMA OU LANCE REGISTROS",
-            )
+            render_empty_state("Sem dados nesta combinação", "Selecione Passos, Sono ou Clima.")
             return var_a, var_b
 
         if st.session_state["corr_mode"] == "Dispersão":
             paired = unified_df[["date", col_a, col_b]].dropna()
             if len(paired) < 2:
-                render_empty_state(
-                    "Dispersão requer ao menos 2 dias pareados",
-                    "Amplie a janela temporal (ex.: 30D ou 90D) ou sincronize mais dias.",
-                )
+                render_empty_state("Mínimo de 2 dias pareados", "Amplie a janela temporal.")
                 return var_a, var_b
 
             fig = go.Figure()
@@ -510,7 +486,6 @@ def _render_correlation_chart_panel(
             )
             st.plotly_chart(fig, config=PLOTLY_CONFIG)
         else:
-            # Guardrail #3 & #4: max 2 simultaneous traces, gap-safe (connectgaps=False)
             fig = make_subplots(specs=[[{"secondary_y": var_a != var_b}]])
             fig.add_trace(
                 go.Scatter(
@@ -556,8 +531,7 @@ def _render_correlation_chart_panel(
     return var_a, var_b
 
 
-def _render_overview_tab(
-    unified_df: pd.DataFrame,
+def _render_overview_page(
     steps_df: pd.DataFrame,
     sleep_df: pd.DataFrame,
     weather_df: pd.DataFrame,
@@ -568,20 +542,42 @@ def _render_overview_tab(
     env_rel: dict[str, Any],
     theme_name: str,
 ) -> None:
-    """Render Visao Geral: HeroInsightCard + 3 Bento MetricCards + 8/4 Correlation Section."""
-    hero = _select_hero_narrative(steps_sum, sleep_sum, weather_sum, steps_sleep_rel, env_rel)
-    render_hero_insight_card(
-        eyebrow=hero["eyebrow"],
-        headline_plain=hero["headline_plain"],
-        headline_emphasis=hero["headline_emphasis"],
-        subtitle=hero["subtitle"],
-        metric_label=hero["metric_label"],
-        metric_value=hero["metric_value"],
-        status_label=hero["status_label"],
-        status_kind=hero["status_kind"],
-        paired_days=hero["paired_days"],
+    """Page 1: Visao Geral — summary strip, 3 Bento cards, correlation chart + 6x6 matrix."""
+    latest_date = sleep_sum.get("latest_date") or steps_sum.get("latest_date") or weather_sum.get("latest_date")
+    note = f"ÚLTIMO REGISTRO · {latest_date}" if latest_date else "SEM REGISTROS"
+    render_page_header("RESUMO DIÁRIO", "Visão Geral", right_note=note)
+
+    c_per, c_tog, _ = st.columns([2.8, 1.8, 3.4], vertical_alignment="center")
+    with c_per:
+        period_choice = st.segmented_control(
+            "Janela",
+            options=list(PERIOD_DAYS.keys()),
+            default=st.session_state["period_key"],
+            label_visibility="collapsed",
+            key="ov_period",
+        )
+        if period_choice and period_choice != st.session_state["period_key"]:
+            st.session_state["period_key"] = period_choice
+    with c_tog:
+        complete_only = st.toggle(
+            "Dias completos",
+            value=st.session_state["complete_days_only"],
+            key="ov_complete_days",
+        )
+        st.session_state["complete_days_only"] = bool(complete_only)
+
+    period_days = PERIOD_DAYS[st.session_state["period_key"]]
+    unified_df = _build_unified_daily_df(steps_df, sleep_df, weather_df, period_days, bool(complete_only))
+
+    strip_items = _build_summary_strip_items(
+        steps_sum=steps_sum,
+        sleep_sum=sleep_sum,
+        weather_sum=weather_sum,
+        steps_sleep_rel=steps_sleep_rel,
+        env_rel=env_rel,
         theme_name=theme_name,
     )
+    render_summary_strip(strip_items, theme_name=theme_name)
 
     c1, c2, c3 = st.columns(3)
 
@@ -614,14 +610,14 @@ def _render_overview_tab(
                 reference_label=ref_lbl,
                 ref_marker_pct=ref_marker,
                 spark_values=spark_st,
-                subtitle=f"7 dias: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km".replace(",", "."),
+                subtitle=f"7d: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km".replace(",", "."),
                 score_badge=score_badge,
                 status_label=steps_sum.get("status_label", ""),
                 status_kind=_status_kind_from_label(steps_sum.get("status_label", "")),
                 theme_name=theme_name,
             )
         else:
-            render_empty_state("Sem dados de Passos", "Lance ou sincronize passos para ativar o card.", "USE + REGISTRAR")
+            render_empty_state("Sem dados de Passos", "Use + Registrar.")
 
     with c2:
         if sleep_sum.get("has_data"):
@@ -675,7 +671,7 @@ def _render_overview_tab(
                 theme_name=theme_name,
             )
         else:
-            render_empty_state("Sem dados de Sono", "Importe seu sono ou registre uma noite manualmente.", "USE + REGISTRAR")
+            render_empty_state("Sem dados de Sono", "Use + Registrar.")
 
     with c3:
         if weather_sum.get("has_data"):
@@ -711,7 +707,7 @@ def _render_overview_tab(
                 theme_name=theme_name,
             )
         else:
-            render_empty_state("Sem dados Climáticos", "Sincronize Open-Meteo na aba Telemetria → Clima.", "OPEN-METEO")
+            render_empty_state("Sem dados Climáticos", "Sincronize em Dados & Conexões → Open-Meteo.")
 
     st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
@@ -723,10 +719,10 @@ def _render_overview_tab(
         render_correlation_matrix(corr_map, n_map, active_pair=(var_a, var_b), theme_name=theme_name)
 
 
-def _render_steps_telemetry(steps_df: pd.DataFrame, steps_sum: dict[str, Any], period_days: int, theme_name: str) -> None:
+def _render_steps_telemetry(steps_df: pd.DataFrame, period_days: int, theme_name: str) -> None:
     t = get_theme(theme_name)
     if steps_df.empty:
-        render_empty_state("Nenhum registro de passos encontrado", "Use '+ Registrar' ou carregue os dados demo em Dados & Conexões.")
+        render_empty_state("Sem registros de passos", "Lance manualmente ou importe em Dados & Conexões.")
         return
 
     max_dt = pd.to_datetime(steps_df["step_date"]).max()
@@ -735,7 +731,6 @@ def _render_steps_telemetry(steps_df: pd.DataFrame, steps_sum: dict[str, Any], p
 
     c1, c2 = st.columns(2)
     with c1:
-        # Chart 1 (max 2 traces): Passos diários vs Baseline 28d
         fig = go.Figure()
         fig.add_trace(
             go.Bar(
@@ -751,7 +746,7 @@ def _render_steps_telemetry(steps_df: pd.DataFrame, steps_sum: dict[str, Any], p
                 x=win_gap["step_date"],
                 y=win_gap["steps_ewma_28d"],
                 mode="lines",
-                name="Baseline crônica (28d)",
+                name="Baseline 28d",
                 line={"color": t["text_primary"], "width": 2.2},
                 connectgaps=False,
             )
@@ -760,7 +755,6 @@ def _render_steps_telemetry(steps_df: pd.DataFrame, steps_sum: dict[str, Any], p
         st.plotly_chart(fig, config=PLOTLY_CONFIG)
 
     with c2:
-        # Chart 2 (max 2 traces): Carga Aguda (7d) vs Crônica (28d)
         fig_acwr = go.Figure()
         fig_acwr.add_trace(
             go.Scatter(
@@ -786,21 +780,15 @@ def _render_steps_telemetry(steps_df: pd.DataFrame, steps_sum: dict[str, Any], p
         apply_telemetry_plotly_theme(fig_acwr, theme_name, height=320, title="CARGA AGUDA (7D) × CRÔNICA (28D)")
         st.plotly_chart(fig_acwr, config=PLOTLY_CONFIG)
 
-    if steps_sum.get("insights"):
-        with st.container(border=True):
-            st.markdown('<div class="ds-label-tech" style="margin-bottom:0.4rem;">NOTAS DE TELEMETRIA · PASSOS</div>', unsafe_allow_html=True)
-            for item in steps_sum["insights"]:
-                st.caption(f"• {clean_status_text(item)}")
-
     show_cols = ["step_date", "steps_count", "goal_steps", "goal_pct", "distance_km", "active_minutes", "steps_acwr", "source"]
     available = [c for c in show_cols if c in win.columns]
     st.dataframe(win.sort_values("step_date", ascending=False)[available], hide_index=True, width="stretch")
 
 
-def _render_sleep_telemetry(sleep_df: pd.DataFrame, sleep_sum: dict[str, Any], period_days: int, theme_name: str) -> None:
+def _render_sleep_telemetry(sleep_df: pd.DataFrame, period_days: int, theme_name: str) -> None:
     t = get_theme(theme_name)
     if sleep_df.empty:
-        render_empty_state("Nenhum registro de sono encontrado", "Use '+ Registrar' ou importe CSV/JSON do Samsung Health.")
+        render_empty_state("Sem registros de sono", "Lance manualmente ou importe em Dados & Conexões.")
         return
 
     max_dt = pd.to_datetime(sleep_df["sleep_date"]).max()
@@ -809,14 +797,13 @@ def _render_sleep_telemetry(sleep_df: pd.DataFrame, sleep_sum: dict[str, Any], p
 
     c1, c2 = st.columns(2)
     with c1:
-        # Max 2 traces: Duração vs Baseline 28d
         fig = go.Figure()
         fig.add_trace(
             go.Scatter(
                 x=win_gap["sleep_date"],
                 y=win_gap["duration_hours"],
                 mode="lines+markers",
-                name="Duração real (h)",
+                name="Duração (h)",
                 line={"color": t["sleep"], "width": 2.4},
                 marker={"size": 5},
                 connectgaps=False,
@@ -836,7 +823,6 @@ def _render_sleep_telemetry(sleep_df: pd.DataFrame, sleep_sum: dict[str, Any], p
         st.plotly_chart(fig, config=PLOTLY_CONFIG)
 
     with c2:
-        # Stacked architecture bars
         fig_arch = go.Figure()
         for col, name, color in (
             ("deep_sleep_minutes", "Profundo (min)", t["sleep"]),
@@ -849,7 +835,6 @@ def _render_sleep_telemetry(sleep_df: pd.DataFrame, sleep_sum: dict[str, Any], p
         apply_telemetry_plotly_theme(fig_arch, theme_name, height=320, title="ARQUITETURA DO SONO (MIN)")
         st.plotly_chart(fig_arch, config=PLOTLY_CONFIG)
 
-    # HRV vs RHR dual-axis (2 traces max, gap-safe)
     has_hrv = "hrv_rmssd" in win_gap.columns and win_gap["hrv_rmssd"].notna().any()
     has_rhr = "resting_hr" in win_gap.columns and win_gap["resting_hr"].notna().any()
     if has_hrv or has_rhr:
@@ -881,39 +866,15 @@ def _render_sleep_telemetry(sleep_df: pd.DataFrame, sleep_sum: dict[str, Any], p
         apply_telemetry_plotly_theme(fig_auto, theme_name, height=280, title="RECUPERAÇÃO AUTONÔMICA (HRV × FC REPOUSO)")
         st.plotly_chart(fig_auto, config=PLOTLY_CONFIG)
 
-    if sleep_sum.get("insights"):
-        with st.container(border=True):
-            st.markdown('<div class="ds-label-tech" style="margin-bottom:0.4rem;">NOTAS DE TELEMETRIA · SONO</div>', unsafe_allow_html=True)
-            for item in sleep_sum["insights"]:
-                st.caption(f"• {clean_status_text(item)}")
-
     show_cols = ["sleep_date", "duration_hours", "deep_sleep_minutes", "rem_sleep_minutes", "sleep_score", "resting_hr", "hrv_rmssd", "rolling_debt_7d"]
     available = [c for c in show_cols if c in win.columns]
     st.dataframe(win.sort_values("sleep_date", ascending=False)[available], hide_index=True, width="stretch")
 
 
-def _render_weather_telemetry(weather_df: pd.DataFrame, weather_sum: dict[str, Any], period_days: int, theme_name: str) -> None:
+def _render_weather_telemetry(weather_df: pd.DataFrame, period_days: int, theme_name: str) -> None:
     t = get_theme(theme_name)
-    with st.expander("Sincronizar Open-Meteo (Clima & Qualidade do Ar)", expanded=weather_df.empty):
-        c1, c2, c3, c4 = st.columns([2, 1.2, 1.2, 1.2], vertical_alignment="bottom")
-        loc_name = c1.text_input("Cidade", value=settings.DEFAULT_LOCATION_NAME)
-        lat = c2.number_input("Latitude", value=float(settings.DEFAULT_LAT), format="%.4f")
-        lon = c3.number_input("Longitude", value=float(settings.DEFAULT_LON), format="%.4f")
-        sync_days = c4.number_input("Dias", min_value=7, max_value=90, value=30, step=1)
-        if st.button("Sincronizar Clima Agora", type="primary"):
-            with SessionLocal() as db:
-                saved = sync_weather_from_open_meteo(
-                    db,
-                    days=int(sync_days),
-                    latitude=float(lat),
-                    longitude=float(lon),
-                    location_name=loc_name.strip() or settings.DEFAULT_LOCATION_NAME,
-                )
-            st.success(f"{saved} dias de telemetria climática sincronizados.")
-            st.rerun()
-
     if weather_df.empty:
-        render_empty_state("Sem dados climáticos locais", "Clique em 'Sincronizar Clima Agora' acima para buscar histórico Open-Meteo.")
+        render_empty_state("Sem dados climáticos", "Sincronize em Dados & Conexões → Open-Meteo.")
         return
 
     max_dt = pd.to_datetime(weather_df["weather_date"]).max()
@@ -953,7 +914,7 @@ def _render_weather_telemetry(weather_df: pd.DataFrame, weather_sum: dict[str, A
                 x=win_gap["weather_date"],
                 y=win_gap["thermal_stress_score"],
                 mode="lines+markers",
-                name="Estresse térmico (0-100)",
+                name="Índice ambiental (0-100)",
                 line={"color": t["warning"], "width": 2.2},
                 connectgaps=False,
             ),
@@ -970,34 +931,85 @@ def _render_weather_telemetry(weather_df: pd.DataFrame, weather_sum: dict[str, A
             ),
             secondary_y=True,
         )
-        apply_telemetry_plotly_theme(fig_env, theme_name, height=310, title="ESTRESSE TÉRMICO × PRESSÃO ATMOSFÉRICA")
+        apply_telemetry_plotly_theme(fig_env, theme_name, height=310, title="ÍNDICE AMBIENTAL × PRESSÃO ATMOSFÉRICA")
         st.plotly_chart(fig_env, config=PLOTLY_CONFIG)
-
-    if weather_sum.get("insights"):
-        with st.container(border=True):
-            st.markdown('<div class="ds-label-tech" style="margin-bottom:0.4rem;">NOTAS AMBIENTAIS · OPEN-METEO</div>', unsafe_allow_html=True)
-            for item in weather_sum["insights"]:
-                st.caption(f"• {clean_status_text(item)}")
 
     show_cols = ["weather_date", "location_name", "temp_mean_c", "humidity_mean_pct", "dew_point_mean_c", "us_aqi_max", "surface_pressure_hpa", "thermal_stress_score"]
     available = [c for c in show_cols if c in win.columns]
     st.dataframe(win.sort_values("weather_date", ascending=False)[available], hide_index=True, width="stretch")
 
 
-def _render_data_connections_tab() -> None:
-    sub_imp, sub_wh, sub_mgr = st.tabs(["IMPORTAR SAMSUNG HEALTH", "HC WEBHOOK & LOGS", "GERENCIAR REGISTROS"])
+def _render_telemetry_page(
+    steps_df: pd.DataFrame,
+    sleep_df: pd.DataFrame,
+    weather_df: pd.DataFrame,
+    theme_name: str,
+) -> None:
+    """Page 2: Telemetria — discipline selector + period window + charts & tables only."""
+    render_page_header("SÉRIES TEMPORAIS", "Telemetria")
 
-    with sub_imp:
+    c_disc, _, c_per = st.columns([2.6, 2.6, 2.8], vertical_alignment="center")
+    with c_disc:
+        disc = st.segmented_control(
+            "Disciplina",
+            options=["PASSOS", "SONO", "CLIMA"],
+            default=st.session_state["telemetry_discipline"],
+            label_visibility="collapsed",
+            key="tel_discipline",
+        )
+        if disc:
+            st.session_state["telemetry_discipline"] = disc
+    with c_per:
+        t_per = st.segmented_control(
+            "Período",
+            options=list(PERIOD_DAYS.keys()),
+            default=st.session_state["telemetry_period"],
+            label_visibility="collapsed",
+            key="tel_period",
+        )
+        if t_per:
+            st.session_state["telemetry_period"] = t_per
+
+    st.markdown("<div style='height:0.4rem;'></div>", unsafe_allow_html=True)
+    period_days = PERIOD_DAYS[st.session_state["telemetry_period"]]
+    active_disc = st.session_state["telemetry_discipline"]
+
+    if active_disc == "PASSOS":
+        _render_steps_telemetry(steps_df, period_days, theme_name)
+    elif active_disc == "SONO":
+        _render_sleep_telemetry(sleep_df, period_days, theme_name)
+    else:
+        _render_weather_telemetry(weather_df, period_days, theme_name)
+
+
+def _render_data_connections_page() -> None:
+    """Page 3: Dados & Conexoes — imports, HC Webhook, Open-Meteo sync, and maintenance."""
+    render_page_header("INTEGRAÇÕES & ARQUIVOS", "Dados & Conexões")
+
+    section = st.segmented_control(
+        "Seção",
+        options=["Samsung Health", "HC Webhook", "Open-Meteo", "Manutenção"],
+        default=st.session_state["data_section"],
+        label_visibility="collapsed",
+        key="dc_section",
+    )
+    if section:
+        st.session_state["data_section"] = section
+
+    st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+    active = st.session_state["data_section"]
+
+    if active == "Samsung Health":
         col_s, col_sl = st.columns(2)
         with col_s:
-            st.markdown('<div class="ds-section-title">PASSOS · CSV OU JSON</div>', unsafe_allow_html=True)
+            st.markdown('<div class="ds-section-title">PASSOS · CSV / JSON</div>', unsafe_allow_html=True)
             st.download_button(
                 "Baixar modelo CSV de Passos",
                 data=generate_steps_csv_template(),
                 file_name="modelo_passos.csv",
                 mime="text/csv",
             )
-            steps_file = st.file_uploader("Enviar CSV/JSON de Passos", type=["csv", "json"], key="up_steps")
+            steps_file = st.file_uploader("Arquivo de Passos", type=["csv", "json"], key="up_steps")
             if steps_file is not None and st.button("Importar Passos", type="primary", key="btn_imp_steps"):
                 raw = steps_file.read()
                 records, warnings = (
@@ -1007,21 +1019,21 @@ def _render_data_connections_tab() -> None:
                 )
                 with SessionLocal() as db:
                     saved = upsert_steps_batch(db, records) if records else 0
-                st.success(f"{saved} dias de passos importados.")
+                st.success(f"{saved} dias importados.")
                 for w in warnings[:5]:
                     st.warning(w)
                 if saved:
                     st.rerun()
 
         with col_sl:
-            st.markdown('<div class="ds-section-title">SONO · CSV OU JSON</div>', unsafe_allow_html=True)
+            st.markdown('<div class="ds-section-title">SONO · CSV / JSON</div>', unsafe_allow_html=True)
             st.download_button(
                 "Baixar modelo CSV de Sono",
                 data=generate_csv_template(),
                 file_name="modelo_sono.csv",
                 mime="text/csv",
             )
-            sleep_file = st.file_uploader("Enviar CSV/JSON de Sono", type=["csv", "json"], key="up_sleep")
+            sleep_file = st.file_uploader("Arquivo de Sono", type=["csv", "json"], key="up_sleep")
             if sleep_file is not None and st.button("Importar Sono", type="primary", key="btn_imp_sleep"):
                 raw = sleep_file.read()
                 records, warnings = (
@@ -1031,34 +1043,34 @@ def _render_data_connections_tab() -> None:
                 )
                 with SessionLocal() as db:
                     saved = upsert_sleep_batch(db, records) if records else 0
-                st.success(f"{saved} noites de sono importadas.")
+                st.success(f"{saved} noites importadas.")
                 for w in warnings[:5]:
                     st.warning(w)
                 if saved:
                     st.rerun()
 
-    with sub_wh:
+    elif active == "HC Webhook":
         st.markdown('<div class="ds-section-title">ENDPOINT HEALTH CONNECT WEBHOOK</div>', unsafe_allow_html=True)
         api_base = settings.PUBLIC_API_URL or "http://localhost:8000"
         key_preview = f"{settings.WEBHOOK_API_KEY[:4]}••••" if settings.WEBHOOK_API_KEY else "desativada (dev)"
         st.code(f"POST {api_base.rstrip('/')}/api/v1/hc-webhook\nHeader: X-API-Key: {key_preview}", language="text")
 
-        with st.expander("Testar payload JSON manualmente"):
+        with st.expander("Testar payload JSON"):
             sample_payload = {
                 "source": "health_connect",
                 "steps": [{"date": date.today().isoformat(), "steps": 9200, "distance_km": 6.8, "active_minutes": 68}],
                 "sleep": [{"date": date.today().isoformat(), "duration_minutes": 455, "deep_minutes": 92, "rem_minutes": 108, "sleep_score": 84}],
             }
             raw_json = st.text_area("Payload JSON", value=json.dumps(sample_payload, indent=2), height=180)
-            if st.button("Processar Payload Webhook", type="primary"):
+            if st.button("Enviar Payload", type="primary"):
                 try:
                     parsed = json.loads(raw_json)
                     with SessionLocal() as db:
                         res = process_hc_webhook_payload(db, parsed)
-                    st.success(res.get("summary", "Webhook processado com sucesso."))
+                    st.success(res.get("summary", "Processado."))
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Erro ao processar JSON: {exc}")
+                    st.error(f"Erro JSON: {exc}")
 
         with SessionLocal() as db:
             events = list_webhook_events(db, limit=15)
@@ -1078,24 +1090,42 @@ def _render_data_connections_tab() -> None:
             )
             st.dataframe(ev_df, hide_index=True, width="stretch")
         else:
-            render_empty_state("Nenhum evento webhook registrado ainda", "Envie um POST autenticado ou execute o teste acima.")
+            render_empty_state("Nenhum evento webhook registrado")
 
-    with sub_mgr:
+    elif active == "Open-Meteo":
+        st.markdown('<div class="ds-section-title">SINCRONIZAÇÃO OPEN-METEO</div>', unsafe_allow_html=True)
+        c1, c2, c3, c4 = st.columns([2, 1.2, 1.2, 1.2], vertical_alignment="bottom")
+        loc_name = c1.text_input("Cidade", value=settings.DEFAULT_LOCATION_NAME)
+        lat = c2.number_input("Latitude", value=float(settings.DEFAULT_LAT), format="%.4f")
+        lon = c3.number_input("Longitude", value=float(settings.DEFAULT_LON), format="%.4f")
+        sync_days = c4.number_input("Dias", min_value=7, max_value=90, value=30, step=1)
+        if st.button("Sincronizar Clima Agora", type="primary"):
+            with SessionLocal() as db:
+                saved = sync_weather_from_open_meteo(
+                    db,
+                    days=int(sync_days),
+                    latitude=float(lat),
+                    longitude=float(lon),
+                    location_name=loc_name.strip() or settings.DEFAULT_LOCATION_NAME,
+                )
+            st.success(f"{saved} dias sincronizados.")
+            st.rerun()
+
+    else:
         c_demo, c_del = st.columns(2)
         with c_demo:
             st.markdown('<div class="ds-section-title">CARGA DEMONSTRATIVA (30D)</div>', unsafe_allow_html=True)
-            st.caption("Popula 30 dias sintéticos de passos e sono + clima local para testar correlações e gráficos.")
             if st.button("Carregar 30 dias de demonstração", type="primary"):
                 with SessionLocal() as db:
                     s_count = upsert_steps_batch(db, generate_sample_steps_data(days=30))
                     sl_count = upsert_sleep_batch(db, generate_sample_sleep_data(days=30))
-                st.success(f"Carregados {s_count} dias de passos e {sl_count} noites de sono.")
+                st.success(f"{s_count} dias de passos · {sl_count} noites de sono.")
                 st.rerun()
 
         with c_del:
             st.markdown('<div class="ds-section-title">REMOVER REGISTRO POR DATA</div>', unsafe_allow_html=True)
             del_kind = st.radio("Série", options=["Passos", "Sono"], horizontal=True)
-            del_date = st.date_input("Data para remover", value=date.today(), key="del_rec_date")
+            del_date = st.date_input("Data", value=date.today(), key="del_rec_date")
             if st.button("Excluir registro"):
                 with SessionLocal() as db:
                     ok = (
@@ -1104,10 +1134,10 @@ def _render_data_connections_tab() -> None:
                         else delete_sleep_log_by_date(db, del_date)
                     )
                 if ok:
-                    st.success(f"Registro de {del_kind.lower()} em {del_date.isoformat()} removido.")
+                    st.success(f"{del_kind} de {del_date.isoformat()} removido.")
                     st.rerun()
                 else:
-                    st.warning("Nenhum registro encontrado nessa data.")
+                    st.warning("Nenhum registro encontrado.")
 
 
 def main() -> None:
@@ -1136,18 +1166,14 @@ def main() -> None:
     env_rel = build_environment_health_relation(weather_logs, steps_logs, sleep_logs)
 
     if latest_events:
-        sync_label = f"AUTO-SYNC // ÚLTIMO WEBHOOK {latest_events[0].received_at.strftime('%d/%m %H:%M')}"
+        sync_label = f"WEBHOOK · {latest_events[0].received_at.strftime('%d/%m %H:%M')}"
     else:
-        sync_label = "AUTO-SYNC // PASSOS · SONO · CLIMA"
+        sync_label = "SYNC // PASSOS · SONO · CLIMA"
 
-    period_days, complete_only = _render_control_bar(theme_name, sync_label)
-    unified_df = _build_unified_daily_df(steps_df, sleep_df, weather_df, period_days, complete_only)
+    active_page = _render_app_shell(theme_name, sync_label)
 
-    tab_overview, tab_telemetry, tab_data = st.tabs(["VISÃO GERAL", "TELEMETRIA", "DADOS & CONEXÕES"])
-
-    with tab_overview:
-        _render_overview_tab(
-            unified_df=unified_df,
+    if active_page == "Visão Geral":
+        _render_overview_page(
             steps_df=steps_df,
             sleep_df=sleep_df,
             weather_df=weather_df,
@@ -1158,18 +1184,15 @@ def main() -> None:
             env_rel=env_rel,
             theme_name=theme_name,
         )
-
-    with tab_telemetry:
-        t_steps, t_sleep, t_weather = st.tabs(["PASSOS", "SONO", "CLIMA"])
-        with t_steps:
-            _render_steps_telemetry(steps_df, steps_sum, period_days, theme_name)
-        with t_sleep:
-            _render_sleep_telemetry(sleep_df, sleep_sum, period_days, theme_name)
-        with t_weather:
-            _render_weather_telemetry(weather_df, weather_sum, period_days, theme_name)
-
-    with tab_data:
-        _render_data_connections_tab()
+    elif active_page == "Telemetria":
+        _render_telemetry_page(
+            steps_df=steps_df,
+            sleep_df=sleep_df,
+            weather_df=weather_df,
+            theme_name=theme_name,
+        )
+    else:
+        _render_data_connections_page()
 
 
 if __name__ == "__main__":

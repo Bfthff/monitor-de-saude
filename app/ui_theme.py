@@ -1,4 +1,4 @@
-"""Design System v1.1.7 — Telemetria Biométrica & Pontuações Objetivas."""
+"""Design System v1.1.8 — Telemetria Industrial & Pontuações Objetivas."""
 
 from __future__ import annotations
 
@@ -43,7 +43,15 @@ THEMES: dict[str, dict[str, str]] = {
         "climate_rgb": "46, 144, 209",
         "sleep_rgb": "167, 139, 250",
         "hatch_line": "rgba(244, 241, 234, 0.08)",
-        "shadow_card": "none",
+        "surface_glass": "rgba(20, 25, 33, 0.82)",
+        "border_highlight": "rgba(244, 241, 234, 0.09)",
+        "bg_gradient": (
+            "radial-gradient(ellipse 70% 55% at 12% 0%, rgba(46, 144, 209, 0.16) 0%, transparent 60%), "
+            "radial-gradient(ellipse 55% 45% at 88% 8%, rgba(232, 77, 28, 0.11) 0%, transparent 58%), "
+            "radial-gradient(ellipse 60% 50% at 50% 100%, rgba(167, 139, 250, 0.08) 0%, transparent 62%), "
+            "linear-gradient(165deg, #131A24 0%, #0E131B 48%, #0A0D12 100%)"
+        ),
+        "shadow_card": "0 8px 24px rgba(0, 0, 0, 0.22)",
         "shadow_popover": "0 12px 32px rgba(0, 0, 0, 0.45)",
         "gradient_focus_aura": (
             "radial-gradient(ellipse 60% 80% at 92% 10%, rgba(232, 77, 28, 0.14) 0%, transparent 60%), "
@@ -81,7 +89,14 @@ THEMES: dict[str, dict[str, str]] = {
         "climate_rgb": "14, 90, 138",
         "sleep_rgb": "109, 40, 217",
         "hatch_line": "rgba(17, 19, 21, 0.07)",
-        "shadow_card": "0 1px 3px rgba(17, 19, 21, 0.06)",
+        "surface_glass": "rgba(253, 252, 250, 0.90)",
+        "border_highlight": "rgba(17, 19, 21, 0.10)",
+        "bg_gradient": (
+            "radial-gradient(ellipse 70% 50% at 12% 0%, rgba(14, 90, 138, 0.08) 0%, transparent 60%), "
+            "radial-gradient(ellipse 55% 45% at 88% 8%, rgba(201, 59, 18, 0.06) 0%, transparent 58%), "
+            "linear-gradient(165deg, #F8F6F1 0%, #EEF1F4 55%, #F2EEE6 100%)"
+        ),
+        "shadow_card": "0 2px 8px rgba(17, 19, 21, 0.06)",
         "shadow_popover": "0 8px 24px rgba(17, 19, 21, 0.12)",
         "gradient_focus_aura": (
             "radial-gradient(ellipse 60% 80% at 92% 10%, rgba(201, 59, 18, 0.08) 0%, transparent 60%), "
@@ -185,15 +200,18 @@ def inject_design_system_css(theme_name: str = "dark") -> None:
     )
 
     css = f"""
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
-
 :root {{
     --bg-canvas: {t['bg_canvas']};
     --bg-surface: {t['bg_surface']};
     --bg-elevated: {t['bg_elevated']};
+    --surface-glass: {t['surface_glass']};
     --border-subtle: {t['border_subtle']};
     --border-strong: {t['border_strong']};
+    --border-highlight: {t['border_highlight']};
     --text-primary: {t['text_primary']};
     --text-secondary: {t['text_secondary']};
     --text-muted: {t['text_muted']};
@@ -214,13 +232,13 @@ def inject_design_system_css(theme_name: str = "dark") -> None:
     --shadow-popover: {t['shadow_popover']};
     --gradient-focus-aura: {t['gradient_focus_aura']};
     --font-display: 'Barlow Condensed', sans-serif;
-    --font-editorial: 'Instrument Serif', Georgia, serif;
-    --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-ui: 'Barlow', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
 }}
 
-html, body, .stApp {{
-    background-color: var(--bg-canvas) !important;
+html, body, .stApp, [data-testid="stAppViewContainer"] {{
+    background: {t['bg_gradient']} !important;
+    background-attachment: fixed !important;
     color: var(--text-primary) !important;
     font-family: var(--font-ui) !important;
 }}
@@ -230,7 +248,7 @@ html, body, .stApp {{
 }}
 
 [data-testid="stToolbar"] {{
-    opacity: 0.55;
+    opacity: 0.45;
 }}
 
 [data-testid="stAppViewContainer"] > .main .block-container {{
@@ -263,8 +281,14 @@ h1, h2, h3, h4 {{
     letter-spacing: -0.015em;
 }}
 
-p, span, label, div {{
-    font-family: var(--font-ui);
+.stApp p,
+.stApp span,
+.stApp label,
+.stApp div,
+.stMarkdown p,
+[data-testid="stWidgetLabel"] p,
+[data-baseweb="select"] * {{
+    font-family: var(--font-ui) !important;
 }}
 
 [data-testid="stTabs"] [role="tablist"] {{
@@ -340,29 +364,42 @@ p, span, label, div {{
 }}
 
 [data-testid="stSegmentedControl"] {{
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: 8px;
-    padding: 2px;
+    background: var(--surface-glass);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border-highlight);
+    border-radius: 10px;
+    padding: 4px;
+    gap: 4px;
 }}
 
 [data-testid="stSegmentedControl"] button {{
     font-family: var(--font-mono) !important;
-    font-size: 0.75rem !important;
-    letter-spacing: 0.05em;
-    border-radius: 6px !important;
+    font-size: 0.76rem !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 7px !important;
+    padding: 0.42rem 0.9rem !important;
+}}
+
+[data-testid="stSegmentedControl"] button[aria-checked="true"],
+[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
+    background: var(--brand-accent) !important;
+    color: #FDFCFA !important;
 }}
 
 /* Dataframes & Expanders */
 [data-testid="stDataFrame"],
 [data-testid="stExpander"] {{
-    background-color: var(--bg-surface) !important;
-    border: 1px solid var(--border-subtle) !important;
-    border-radius: 10px !important;
+    background: var(--surface-glass) !important;
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-highlight) !important;
+    border-radius: 12px !important;
     box-shadow: var(--shadow-card);
 }}
 
 [data-testid="stDataFrame"] * {{
+    font-family: var(--font-mono) !important;
     font-variant-numeric: tabular-nums lining-nums !important;
 }}
 
@@ -502,12 +539,75 @@ p, span, label, div {{
 }}
 
 .ds-card {{
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
+    background: var(--surface-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-highlight);
     border-radius: 12px;
     padding: 1.1rem 1.2rem;
     box-shadow: var(--shadow-card);
     height: 100%;
+}}
+
+.ds-page-header {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 0.75rem;
+    padding-bottom: 0.75rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border-highlight);
+}}
+
+.ds-page-kicker {{
+    font-family: var(--font-mono) !important;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--brand-accent);
+    margin-bottom: 0.2rem;
+}}
+
+.ds-page-title {{
+    font-family: var(--font-display) !important;
+    font-weight: 800;
+    font-size: 1.95rem;
+    line-height: 1;
+    letter-spacing: 0.015em;
+    text-transform: uppercase;
+    color: var(--text-primary);
+    margin: 0;
+}}
+
+.ds-summary-strip {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}}
+
+@media (max-width: 900px) {{
+    .ds-summary-strip {{
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }}
+}}
+
+.ds-summary-cell {{
+    background: var(--surface-glass);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-highlight);
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+    box-shadow: var(--shadow-card);
+}}
+
+.ds-summary-val-row {{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.35rem;
 }}
 
 .ds-card-header {{
@@ -786,9 +886,9 @@ def build_sparkline_svg(
 
 def render_brand_header(
     theme_name: str,
-    sync_label: str = "AUTO-SYNC // PASSOS · SONO · CLIMA",
+    sync_label: str = "SYNC // PASSOS · SONO · CLIMA",
 ) -> None:
-    """Render editorial wordmark and live auto-sync badge."""
+    """Render compact industrial wordmark and live sync badge."""
     t = get_theme(theme_name)
     html_block = (
         '<div class="ds-topbar">'
@@ -800,6 +900,57 @@ def render_brand_header(
         '</div>'
     )
     st.markdown(html_block, unsafe_allow_html=True)
+
+
+def render_page_header(kicker: str, title: str, right_note: str = "") -> None:
+    """Render distinct per-page header with mono kicker and Barlow Condensed display title."""
+    note_html = (
+        f'<div class="ds-section-note tabular-nums">{html.escape(right_note)}</div>'
+        if right_note
+        else ""
+    )
+    block = (
+        '<div class="ds-page-header">'
+        '<div>'
+        f'<div class="ds-page-kicker">{html.escape(kicker)}</div>'
+        f'<h1 class="ds-page-title">{html.escape(title)}</h1>'
+        '</div>'
+        f'{note_html}'
+        '</div>'
+    )
+    st.markdown(block, unsafe_allow_html=True)
+
+
+def render_summary_strip(items: Sequence[Mapping[str, Any]], theme_name: str = "dark") -> None:
+    """Render compact 4-cell telemetry summary strip with zero prose clutter."""
+    t = get_theme(theme_name)
+    cells: list[str] = ['<div class="ds-summary-strip">']
+    for item in items:
+        label = str(item.get("label", ""))
+        value = str(item.get("value", "—"))
+        unit = str(item.get("unit", ""))
+        tag = str(item.get("tag", ""))
+        status_kind = str(item.get("status_kind", "neutral"))
+        dot_color = str(item.get("dot_color") or t.get(status_kind, t["neutral"]))
+        sc = t.get(status_kind, t["neutral"])
+        tag_html = (
+            f'<span class="ds-badge" style="color:{sc};background:rgba(128,128,128,0.10);'
+            f'border:1px solid {sc};">{html.escape(clean_status_text(tag))}</span>'
+            if tag
+            else ""
+        )
+        unit_html = f'<span class="ds-kpi-unit">{html.escape(unit)}</span>' if unit else ""
+        cells.append(
+            '<div class="ds-summary-cell">'
+            f'<div class="ds-label-tech"><span class="ds-dot" style="background:{dot_color};"></span>{html.escape(label)}</div>'
+            '<div class="ds-summary-val-row">'
+            f'<div style="display:flex;align-items:baseline;gap:0.35rem;"><span class="ds-kpi-lg" style="font-size:2rem;">{html.escape(value)}</span>{unit_html}</div>'
+            f'{tag_html}'
+            '</div>'
+            '</div>'
+        )
+    cells.append('</div>')
+    st.markdown("".join(cells), unsafe_allow_html=True)
 
 
 def render_hero_insight_card(
@@ -1025,25 +1176,24 @@ def render_correlation_matrix(
     parts.append('</div>')
     parts.append(
         '<div class="ds-card-foot" style="margin-top:0.65rem;">'
-        'Sinal indica direção estatística: (+) direta · (-) inversa · requer n ≥ 7.'
+        'r (+) direta · r (-) inversa · n ≥ 7'
         '</div>'
     )
     parts.append('</div>')
     st.markdown("".join(parts), unsafe_allow_html=True)
 
 
-def render_empty_state(title: str, description: str, cta_hint: str = "") -> None:
+def render_empty_state(title: str, subtitle: str = "") -> None:
     """Render clean industrial empty state frame."""
-    hint_html = (
-        f'<div class="ds-eyebrow" style="margin-top:0.75rem;margin-bottom:0;">{html.escape(cta_hint)}</div>'
-        if cta_hint
+    sub_html = (
+        f'<div class="ds-card-foot" style="margin-top:0.35rem;">{html.escape(subtitle)}</div>'
+        if subtitle
         else ""
     )
     block = (
         '<div class="ds-empty">'
-        f'<div class="ds-section-title" style="margin-bottom:0.4rem;">{html.escape(title)}</div>'
-        f'<p class="ds-hero-sub" style="margin:0 auto;">{html.escape(description)}</p>'
-        f'{hint_html}'
+        f'<div class="ds-section-title" style="margin-bottom:0.2rem;">{html.escape(title)}</div>'
+        f'{sub_html}'
         '</div>'
     )
     st.markdown(block, unsafe_allow_html=True)
@@ -1056,14 +1206,14 @@ def apply_telemetry_plotly_theme(
     title: str | None = None,
     show_legend: bool = True,
 ) -> go.Figure:
-    """Apply Performance Atletica Editorial styling to any Plotly figure."""
+    """Apply Telemetria Industrial styling to any Plotly figure."""
     t = get_theme(theme_name)
     layout_kwargs: dict[str, Any] = {
         "height": height,
         "paper_bgcolor": "rgba(0,0,0,0)",
         "plot_bgcolor": "rgba(0,0,0,0)",
         "font": {
-            "family": "JetBrains Mono, Plus Jakarta Sans, sans-serif",
+            "family": "IBM Plex Mono, Barlow, sans-serif",
             "color": t["text_secondary"],
             "size": 11,
         },
@@ -1072,7 +1222,7 @@ def apply_telemetry_plotly_theme(
         "hoverlabel": {
             "bgcolor": t["bg_elevated"],
             "bordercolor": t["border_strong"],
-            "font": {"color": t["text_primary"], "family": "JetBrains Mono, monospace", "size": 11},
+            "font": {"color": t["text_primary"], "family": "IBM Plex Mono, monospace", "size": 11},
         },
         "showlegend": show_legend,
         "legend": {
