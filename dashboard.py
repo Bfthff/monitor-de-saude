@@ -1,4 +1,4 @@
-"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.5)."""
+"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.6)."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ from app.ui_theme import (
 )
 
 st.set_page_config(
-    page_title="Monitor You vs. You — Telemetria Biométrica",
+    page_title="Monitor Biométrico — Telemetria Diária",
     page_icon="▣",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -101,25 +101,6 @@ def _reindex_daily_gaps(df: pd.DataFrame, date_col: str) -> pd.DataFrame:
     full_range = pd.date_range(work[date_col].min(), work[date_col].max(), freq="D")
     work = work.set_index(date_col).reindex(full_range).rename_axis(date_col).reset_index()
     return work
-
-
-def _pct_delta(latest: float | None, baseline: float | None) -> float | None:
-    if latest is None or baseline is None:
-        return None
-    if math.isnan(latest) or math.isnan(baseline) or abs(baseline) < 1e-9:
-        return None
-    return ((latest - baseline) / abs(baseline)) * 100.0
-
-
-def _status_kind_from_label(label: str) -> str:
-    low = clean_status_text(label).lower()
-    if any(k in low for k in ("ótimo", "otimo", "ideal", "equilibrad", "meta", "bom", "favor")):
-        return "positive"
-    if any(k in low for k in ("atenç", "atenc", "sobrec", "alta", "crít", "crit", "estresse", "alerta")):
-        return "negative"
-    if any(k in low for k in ("moderad", "baixo", "destrein", "ajuste")):
-        return "warning"
-    return "neutral"
 
 
 def _build_unified_daily_df(
@@ -189,53 +170,49 @@ def _select_hero_narrative(
 
     r_s2s = steps_sleep_rel.get("corr_sleep_to_steps")
     if r_s2s is not None and paired_sleep_steps >= 7:
-        direction = "impulsionou" if r_s2s > 0.1 else ("reduziu" if r_s2s < -0.1 else "manteve estável")
         candidates.append((
             abs(r_s2s),
             "INSIGHT AUTOMÁTICO // SONO × PASSOS",
-            "Mais horas de sono",
-            f"{direction} seus passos no dia seguinte.",
+            "Relação estatística entre",
+            "sono e volume de passos.",
             f"Em {paired_sleep_steps} dias pareados, a duração do sono apresentou correlação r = {r_s2s:+.2f} com o volume diário de passos.",
             "CORRELAÇÃO (r)",
             f"{r_s2s:+.2f}",
-            f"n={paired_sleep_steps} · {'positiva' if r_s2s >= 0 else 'negativa'}",
+            f"n={paired_sleep_steps} · {'direta' if r_s2s >= 0 else 'inversa'}",
             paired_sleep_steps,
         ))
 
     r_deep = steps_sleep_rel.get("corr_steps_to_next_deep")
     if r_deep is not None and paired_next >= 7:
-        direction = "aprofundou" if r_deep > 0.1 else ("fragmentou" if r_deep < -0.1 else "não alterou")
         candidates.append((
             abs(r_deep),
             "INSIGHT AUTOMÁTICO // CARGA × RECUPERAÇÃO",
-            "Dias com maior volume de passos",
-            f"{direction} o sono profundo na noite seguinte.",
-            f"Em {paired_next} noites pareadas, seu volume de movimento teve r = {r_deep:+.2f} com minutos de sono profundo.",
+            "Relação estatística entre",
+            "passos e sono profundo.",
+            f"Em {paired_next} noites pareadas, o volume diário de passos teve correlação r = {r_deep:+.2f} com os minutos de sono profundo.",
             "CORRELAÇÃO (r)",
             f"{r_deep:+.2f}",
-            f"n={paired_next} · {'positiva' if r_deep >= 0 else 'negativa'}",
+            f"n={paired_next} · {'direta' if r_deep >= 0 else 'inversa'}",
             paired_next,
         ))
 
     r_clim = env_rel.get("corr_thermal_to_steps")
     if r_clim is not None and paired_env >= 7:
-        direction = "reduziu" if r_clim < -0.1 else ("acompanhou" if r_clim > 0.1 else "teve impacto neutro nos")
         candidates.append((
             abs(r_clim),
             "INSIGHT AUTOMÁTICO // CLIMA × VOLUME",
-            "O estresse térmico ambiente",
-            f"{direction} seu volume diário de passos.",
+            "Relação estatística entre",
+            "índice ambiental e passos.",
             f"Cruzamento Open-Meteo × passos em {paired_env} dias aponta correlação r = {r_clim:+.2f} para carga térmica.",
             "CORRELAÇÃO (r)",
             f"{r_clim:+.2f}",
-            f"n={paired_env} · clima",
+            f"n={paired_env} · {'direta' if r_clim >= 0 else 'inversa'}",
             paired_env,
         ))
 
     if candidates:
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, eyebrow, plain, emph, sub, m_lbl, m_val, s_lbl, p_days = candidates[0]
-        kind = "positive" if m_val.startswith("+") else ("negative" if m_val.startswith("-") else "neutral")
         return {
             "eyebrow": eyebrow,
             "headline_plain": plain,
@@ -244,7 +221,7 @@ def _select_hero_narrative(
             "metric_label": m_lbl,
             "metric_value": m_val,
             "status_label": s_lbl,
-            "status_kind": kind,
+            "status_kind": "neutral",
             "paired_days": p_days,
         }
 
@@ -262,21 +239,21 @@ def _select_hero_narrative(
         if weather_sum.get("has_data"):
             detail_parts.append(f"Clima ({weather_sum.get('location_name')}): {weather_sum.get('temp_mean_c', 0):.1f}°C")
         return {
-            "eyebrow": "CALIBRAÇÃO DE BASELINE // YOU vs. YOU",
+            "eyebrow": "CALIBRAÇÃO DE TELEMETRIA // BASE HISTÓRICA",
             "headline_plain": "Coletando dias pareados para",
-            "headline_emphasis": "desbloquear correlações confiáveis.",
+            "headline_emphasis": "mapear correlações entre séries.",
             "subtitle": " · ".join(detail_parts) or "Sincronize passos e sono para liberar o modelo estatístico (mínimo de 7 dias).",
             "metric_label": "BASELINE",
             "metric_value": f"{max_paired}/7",
             "status_label": "Calibrando",
-            "status_kind": "warning",
+            "status_kind": "neutral",
             "paired_days": max_paired,
         }
 
     return {
-        "eyebrow": "TELEMETRIA PESSOAL // PRONTO PARA INICIAR",
-        "headline_plain": "Conecte seus sinais diários para",
-        "headline_emphasis": "medir sua própria evolução.",
+        "eyebrow": "TELEMETRIA BIOMÉTRICA // PRONTO PARA INICIAR",
+        "headline_plain": "Conecte seus registros diários para",
+        "headline_emphasis": "acompanhar pontuações e séries.",
         "subtitle": "Use '+ Registrar' para lançar um dia manualmente, importe seus arquivos do Samsung Health ou ative o webhook do Health Connect.",
         "metric_label": "DIAS PAREADOS",
         "metric_value": "0/7",
@@ -600,23 +577,33 @@ def _render_overview_tab(
         if steps_sum.get("has_data"):
             last_st = float(steps_sum["last_steps"])
             base_st = steps_sum.get("steps_ewma_28d")
-            delta_st = _pct_delta(last_st, base_st)
+            goal_pct = float(steps_sum.get("goal_pct") or 0.0)
             st_reidx = _reindex_daily_gaps(steps_df, "step_date") if not steps_df.empty else pd.DataFrame()
             spark_st = st_reidx["steps_count"].tail(14).tolist() if not st_reidx.empty else []
             acwr_val = steps_sum.get("steps_acwr")
-            acwr_str = f"{acwr_val:.2f}" if acwr_val is not None else "—"
-            base_str = f"28d: {int(round(base_st)):,}".replace(",", ".") if base_st else "Baseline 28d"
+            score_badge = f"ACWR {acwr_val:.2f}" if acwr_val is not None else f"{goal_pct:.0f}% META"
+            ref_marker = (
+                max(0.0, min(100.0, (float(base_st) / max(1, settings.STEPS_TARGET)) * 100.0))
+                if base_st
+                else None
+            )
+            ref_lbl = (
+                f"Média 28d: {int(round(base_st)):,}".replace(",", ".")
+                if base_st
+                else f"Meta: {settings.STEPS_TARGET:,}".replace(",", ".")
+            )
             render_metric_card(
                 color_key="steps",
                 label="PASSOS",
                 value_str=f"{int(round(last_st)):,}".replace(",", "."),
                 unit_str="PASSOS",
-                delta_pct=delta_st,
-                baseline_label=base_str,
+                bar_pct=max(0.0, min(100.0, goal_pct)),
+                scale_left_label=f"Meta diária: {goal_pct:.0f}%",
+                reference_label=ref_lbl,
+                ref_marker_pct=ref_marker,
                 spark_values=spark_st,
-                subtitle=f"Meta: {steps_sum.get('goal_pct', 0):.0f}% · ACWR {acwr_str} · 7d: {int(steps_sum.get('rolling_steps_7d', 0)):,}".replace(",", "."),
-                status_label=steps_sum.get("status_label", ""),
-                status_kind=_status_kind_from_label(steps_sum.get("status_label", "")),
+                subtitle=f"7 dias: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km · {clean_status_text(steps_sum.get('status_label', ''))}".replace(",", "."),
+                score_badge=score_badge,
                 theme_name=theme_name,
             )
         else:
@@ -626,23 +613,45 @@ def _render_overview_tab(
         if sleep_sum.get("has_data"):
             last_sl = float(sleep_sum["last_duration_hours"])
             base_sl = sleep_sum.get("sleep_ewma_28d")
-            delta_sl = _pct_delta(last_sl, base_sl)
+            last_sleep_score = sleep_sum.get("last_sleep_score")
             sl_reidx = _reindex_daily_gaps(sleep_df, "sleep_date") if not sleep_df.empty else pd.DataFrame()
             spark_sl = sl_reidx["duration_hours"].tail(14).tolist() if not sl_reidx.empty else []
             score_val = sleep_sum.get("readiness_score")
             debt_val = sleep_sum.get("sleep_debt_7d_hours", 0.0)
-            base_str = f"28d: {base_sl:.2f}h" if base_sl else "Baseline 28d"
+            if score_val is not None:
+                card_val = f"{score_val:.0f}"
+                card_unit = "/ 100 PRONTIDÃO"
+                card_bar = float(score_val)
+                card_badge = f"{last_sl:.2f}h"
+                card_ref_marker = None
+            else:
+                card_val = f"{last_sl:.2f}"
+                card_unit = "HORAS"
+                card_bar = min(100.0, (last_sl / max(1.0, settings.SLEEP_TARGET_HOURS)) * 100.0)
+                card_badge = f"META {settings.SLEEP_TARGET_HOURS:.1f}h"
+                card_ref_marker = (
+                    min(100.0, (float(base_sl) / max(1.0, settings.SLEEP_TARGET_HOURS)) * 100.0)
+                    if base_sl
+                    else None
+                )
+            scale_left = (
+                f"Score sono: {int(last_sleep_score)}/100"
+                if last_sleep_score is not None
+                else f"Duração: {last_sl:.2f}h"
+            )
+            ref_lbl = f"Média 28d: {base_sl:.2f}h" if base_sl else f"Alvo: {settings.SLEEP_TARGET_HOURS:.1f}h"
             render_metric_card(
                 color_key="sleep",
                 label="SONO",
-                value_str=f"{last_sl:.2f}",
-                unit_str="HORAS",
-                delta_pct=delta_sl,
-                baseline_label=base_str,
+                value_str=card_val,
+                unit_str=card_unit,
+                bar_pct=card_bar,
+                scale_left_label=scale_left,
+                reference_label=ref_lbl,
+                ref_marker_pct=card_ref_marker,
                 spark_values=spark_sl,
-                subtitle=f"Prontidão {score_val:.0f}/100 · Dívida 7d: {debt_val:.1f}h" if score_val is not None else f"Dívida 7d: {debt_val:.1f}h",
-                status_label=sleep_sum.get("status_label", ""),
-                status_kind=_status_kind_from_label(sleep_sum.get("status_label", "")),
+                subtitle=f"Dívida 7d: {debt_val:.1f}h · {clean_status_text(sleep_sum.get('status_label', ''))}",
+                score_badge=card_badge,
                 theme_name=theme_name,
             )
         else:
@@ -652,7 +661,6 @@ def _render_overview_tab(
         if weather_sum.get("has_data"):
             stress = weather_sum.get("thermal_stress_score")
             stress_base = weather_sum.get("thermal_stress_ewma_7d")
-            delta_cl = _pct_delta(stress, stress_base)
             w_reidx = _reindex_daily_gaps(weather_df, "weather_date") if not weather_df.empty else pd.DataFrame()
             spark_cl = w_reidx["thermal_stress_score"].tail(14).tolist() if not w_reidx.empty else []
             temp_c = weather_sum.get("temp_mean_c")
@@ -665,14 +673,14 @@ def _render_overview_tab(
                 color_key="climate",
                 label="CLIMA",
                 value_str=f"{stress:.0f}" if stress is not None else "—",
-                unit_str="ESTRESSE / 100",
-                delta_pct=delta_cl,
-                baseline_label=f"7d: {stress_base:.0f}" if stress_base is not None else "Baseline 7d",
+                unit_str="/ 100 AMBIENTE",
+                bar_pct=max(0.0, min(100.0, float(stress))) if stress is not None else None,
+                scale_left_label=f"Índice ambiental: {stress:.0f}/100" if stress is not None else "Índice ambiental",
+                reference_label=f"Média 7d: {stress_base:.0f}/100" if stress_base is not None else "Média 7d",
+                ref_marker_pct=max(0.0, min(100.0, float(stress_base))) if stress_base is not None else None,
                 spark_values=spark_cl,
-                subtitle=f"{weather_sum.get('location_name', 'Local')} · {temp_str} · {aqi_str} · {press_str}",
-                status_label=weather_sum.get("status_label", ""),
-                status_kind=_status_kind_from_label(weather_sum.get("status_label", "")),
-                invert_delta_polarity=True,
+                subtitle=f"{weather_sum.get('location_name', 'Local')} · {aqi_str} · {press_str}",
+                score_badge=temp_str,
                 theme_name=theme_name,
             )
         else:

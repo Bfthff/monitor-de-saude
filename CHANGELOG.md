@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.6] - 2026-12-01
+### Modificado
+- **Pontuações e Escalas Objetivas estilo Garmin (`app/ui_theme.py`, `dashboard.py`)**:
+  - Removida toda a linguagem comparativa "You vs. You" e "% vs. você", bem como julgamentos semânticos (verde/vermelho) nos cards de KPI e na matriz de correlação.
+  - `render_metric_card` redesenhado para exibir pontuações e escalas objetivas (ex.: `% da meta` + marcador da média 28d em Passos, score `/100 Prontidão` e score do sono em Sono, índice ambiental `/100` e média 7d em Clima) com badges numéricos neutros (`ACWR`, duração em horas, temperatura).
+  - Matriz 6×6 e `HeroInsightCard` atualizados para expressar direção estatística neutra (`+` direta em azul climático / `-` inversa em roxo sono).
+
 ## [v1.1.5] - 2026-12-01
 ### Modificado
 - **Design System *Performance Atlética Editorial & Telemetria Industrial ("You vs. You")* (`design_system_monitor_fit.md`, `app/ui_theme.py`, `dashboard.py`, `.streamlit/config.toml`)**:

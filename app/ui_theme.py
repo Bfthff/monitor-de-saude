@@ -1,4 +1,4 @@
-"""Design System v1.1.5 — Performance Atlética Editorial & Telemetria Industrial ("You vs. You")."""
+"""Design System v1.1.6 — Telemetria Biométrica & Pontuações Objetivas."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ THEMES: dict[str, dict[str, str]] = {
         "positive_rgb": "34, 197, 94",
         "negative_rgb": "244, 63, 94",
         "neutral_rgb": "110, 123, 133",
+        "climate_rgb": "46, 144, 209",
+        "sleep_rgb": "167, 139, 250",
         "hatch_line": "rgba(244, 241, 234, 0.08)",
         "shadow_card": "none",
         "shadow_popover": "0 12px 32px rgba(0, 0, 0, 0.45)",
@@ -76,6 +78,8 @@ THEMES: dict[str, dict[str, str]] = {
         "positive_rgb": "21, 128, 61",
         "negative_rgb": "190, 18, 60",
         "neutral_rgb": "100, 116, 139",
+        "climate_rgb": "14, 90, 138",
+        "sleep_rgb": "109, 40, 217",
         "hatch_line": "rgba(17, 19, 21, 0.07)",
         "shadow_card": "0 1px 3px rgba(17, 19, 21, 0.06)",
         "shadow_popover": "0 8px 24px rgba(17, 19, 21, 0.12)",
@@ -789,8 +793,8 @@ def render_brand_header(
     html_block = (
         '<div class="ds-topbar">'
         '<div>'
-        '<div class="ds-brand-sub">TELEMETRIA PESSOAL // PERFORMANCE ATLÉTICA</div>'
-        '<div class="ds-brand-title">MONITOR <span style="color:var(--brand-accent);">YOU vs. YOU</span></div>'
+        '<div class="ds-brand-sub">TELEMETRIA BIOMÉTRICA // PONTUAÇÕES &amp; SÉRIES</div>'
+        '<div class="ds-brand-title">MONITOR <span style="color:var(--brand-accent);">BIOMÉTRICO</span></div>'
         '</div>'
         f'<div class="ds-sync-pill"><span class="ds-dot" style="background:{t["positive"]};"></span>{html.escape(sync_label)}</div>'
         '</div>'
@@ -812,7 +816,6 @@ def render_hero_insight_card(
 ) -> None:
     """Render the HeroInsightCard with focus aura and calibration state when n < 7."""
     t = get_theme(theme_name)
-    status_color = t.get(status_kind, t["neutral"])
     calibrating = paired_days < 7
 
     if calibrating:
@@ -829,11 +832,16 @@ def render_hero_insight_card(
             '</div>'
         )
     else:
+        if status_kind in ("steps", "sleep", "climate", "nutrition"):
+            badge_color = t[status_kind]
+            badge_style = f"color:{badge_color};background:var(--bg-elevated);border:1px solid {badge_color};"
+        else:
+            badge_style = "color:var(--text-primary);background:var(--bg-elevated);border:1px solid var(--border-strong);"
         right_panel = (
             '<div class="ds-hero-stat">'
             f'<div class="ds-label-tech" style="justify-content:flex-end;margin-bottom:0.3rem;">{html.escape(metric_label)}</div>'
             f'<div class="ds-kpi-lg" style="font-size:2.1rem;">{html.escape(metric_value)}</div>'
-            f'<div style="margin-top:0.45rem;"><span class="ds-badge" style="color:{status_color};background:rgba(128,128,128,0.12);border:1px solid {status_color};">{html.escape(clean_status_text(status_label))}</span></div>'
+            f'<div style="margin-top:0.45rem;"><span class="ds-badge" style="{badge_style}">{html.escape(clean_status_text(status_label))}</span></div>'
             '</div>'
         )
 
@@ -858,43 +866,39 @@ def render_metric_card(
     label: str,
     value_str: str,
     unit_str: str,
-    delta_pct: float | None,
-    baseline_label: str,
-    spark_values: Sequence[Any],
-    subtitle: str,
+    bar_pct: float | None,
+    scale_left_label: str,
+    reference_label: str,
+    ref_marker_pct: float | None = None,
+    spark_values: Sequence[Any] = (),
+    subtitle: str = "",
+    score_badge: str = "",
     status_label: str = "",
-    status_kind: str = "neutral",
-    invert_delta_polarity: bool = False,
     theme_name: str = "dark",
 ) -> None:
-    """Render MetricCard with categorical dot, tabular KPI, You vs. You track, and gap-safe sparkline."""
+    """Render objective Garmin-style MetricCard with categorical dot, score/scale track, and gap-safe sparkline."""
     t = get_theme(theme_name)
     cat_color = t.get(color_key, t["brand_accent"])
 
-    if delta_pct is None or math.isnan(delta_pct):
-        delta_str = "→ sem baseline"
-        delta_color = t["neutral"]
-        fill_pct = 50.0
-    else:
-        arrow = "↗ +" if delta_pct > 0.5 else ("↘ " if delta_pct < -0.5 else "→ ")
-        delta_str = f"{arrow}{delta_pct:.1f}% vs. você"
-        good_up = not invert_delta_polarity
-        if abs(delta_pct) <= 2.0:
-            delta_color = t["neutral"]
-        elif (delta_pct > 0 and good_up) or (delta_pct < 0 and not good_up):
-            delta_color = t["positive"]
-        else:
-            delta_color = t["negative"]
-        # Map -50%..+50% around 50% baseline marker
-        fill_pct = max(6.0, min(96.0, 50.0 + (delta_pct / 50.0) * 45.0))
+    fill_pct = 0.0 if bar_pct is None or math.isnan(bar_pct) else max(0.0, min(100.0, float(bar_pct)))
 
-    badge_html = ""
-    if status_label:
-        sc = t.get(status_kind, t["neutral"])
-        badge_html = (
-            f'<span class="ds-badge" style="color:{sc};border:1px solid {sc};">'
-            f'{html.escape(clean_status_text(status_label))}</span>'
+    badge_parts: list[str] = []
+    if score_badge:
+        badge_parts.append(
+            '<span class="ds-badge" style="color:var(--text-primary);background:var(--bg-elevated);'
+            f'border:1px solid var(--border-strong);">{html.escape(clean_status_text(score_badge))}</span>'
         )
+    if status_label:
+        badge_parts.append(
+            '<span class="ds-badge" style="color:var(--text-secondary);background:transparent;'
+            f'border:1px solid var(--border-subtle);">{html.escape(clean_status_text(status_label))}</span>'
+        )
+    badge_html = f'<span style="display:inline-flex;gap:0.35rem;flex-wrap:wrap;justify-content:flex-end;">{"".join(badge_parts)}</span>'
+
+    marker_html = ""
+    if ref_marker_pct is not None and not math.isnan(ref_marker_pct):
+        clamped_ref = max(1.0, min(99.0, float(ref_marker_pct)))
+        marker_html = f'<div class="ds-raia-baseline" style="left:{clamped_ref:.1f}%;" title="Média de referência"></div>'
 
     spark_svg = build_sparkline_svg(spark_values, line_color=cat_color, gap_color=t["border_strong"])
 
@@ -909,12 +913,12 @@ def render_metric_card(
         f'<span class="ds-kpi-unit">{html.escape(unit_str)}</span>'
         '</div>'
         '<div class="ds-raia-meta">'
-        f'<span style="color:{delta_color};font-weight:600;">{html.escape(delta_str)}</span>'
-        f'<span style="color:var(--text-muted);">{html.escape(baseline_label)}</span>'
+        f'<span style="color:var(--text-secondary);font-weight:600;">{html.escape(scale_left_label)}</span>'
+        f'<span style="color:var(--text-muted);">{html.escape(reference_label)}</span>'
         '</div>'
         '<div class="ds-raia-track">'
         f'<div class="ds-raia-fill" style="width:{fill_pct:.1f}%;background:{cat_color};"></div>'
-        '<div class="ds-raia-baseline" title="Sua média pessoal"></div>'
+        f'{marker_html}'
         '</div>'
         f'{spark_svg}'
         f'<div class="ds-card-foot">{html.escape(subtitle)}</div>'
@@ -1005,7 +1009,7 @@ def render_correlation_matrix(
                 )
             else:
                 alpha = round(0.10 + min(0.45, abs(r_val) * 0.45), 2)
-                rgb = t["positive_rgb"] if r_val >= 0 else t["negative_rgb"]
+                rgb = t["climate_rgb"] if r_val >= 0 else t["sleep_rgb"]
                 arrow = "+" if r_val >= 0 else ""
                 parts.append(
                     f'<div class="ds-matrix-cell" style="background:rgba({rgb},{alpha});border:{border_style};color:{t["text_primary"]};" '
@@ -1018,7 +1022,7 @@ def render_correlation_matrix(
     parts.append('</div>')
     parts.append(
         '<div class="ds-card-foot" style="margin-top:0.65rem;">'
-        'ALC, ALI e PES ativam automaticamente ao atingir 7 dias pareados.'
+        'Sinal indica direção estatística: (+) direta · (-) inversa · requer n ≥ 7.'
         '</div>'
     )
     parts.append('</div>')
