@@ -2,6 +2,12 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.4] - 2026-11-30
+### Modificado
+- **Redesign Dark Mode Minimalista (`app/ui_theme.py`, `.streamlit/config.toml`, `dashboard.py`)**:
+  - Novo tema Dark Mode esportivo com tipografia **Inter**, números tabulares, cards customizados com status pills discretas e paleta unificada nos gráficos Plotly (`displayModeBar: false`, eixos limpos e hover escuro).
+  - Reorganização do painel em 4 abas limpas (**Visão Geral**, **Atividade & Sono**, **Clima & Ambiente** e **Dados & Conexões**) com filtro global de período (`7`, `14`, `30`, `90` dias) na sidebar mantendo o cálculo de EWMA e baselines no histórico completo.
+
 ## [v1.1.3] - 2026-11-30
 ### Adicionado
 - **Stack 100% Gratuita na Nuvem (Supabase + Render + Streamlit Community Cloud)**:
