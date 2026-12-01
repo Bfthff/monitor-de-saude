@@ -1,4 +1,4 @@
-# Monitor de Saúde e Desempenho (v1.1.3)
+# Monitor de Saúde e Desempenho (v1.1.5)
 
 Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
@@ -17,10 +17,11 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 - `app/services/analytics.py`: Séries temporais com **EWMA 7d vs. 28d**, **ACWR de Passos**, dívida de sono acumulada 7d, baselines autonômicas ($\mu \pm 1\sigma$), Δ pressão barométrica 24h, índice de **Prontidão Diária** e cruzamentos **Passos × Sono** e **Clima × Saúde**.
 - `app/services/importers.py`: Parsers para CSVs oficiais do Samsung Health (`com.samsung.shealth.step_daily_trend.*.csv`, `pedometer_day_summary`, `com.samsung.shealth.sleep.*.csv`), CSV genérico, JSON e geradores de 30 dias de exemplo.
 - `app/api.py`: API HTTP / Webhook em **FastAPI** (`/api/v1/webhooks/hc-webhook`, `/api/v1/steps`, `/api/v1/sleep`, `/api/v1/weather/*` e `/api/v1/analytics/*`).
-- `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e monitor ao vivo do **HC Webhook**).
+- `app/ui_theme.py` & `design_system_monitor_fit.md`: Design System *Performance Atlética Editorial & Telemetria Industrial ("You vs. You")* com suporte a Dark/Light mode, tipografia dedicada e componentes visuais (`HeroInsightCard`, `MetricCard`, `CorrelationMatrix`).
+- `dashboard.py`: Painel interativo em **Streamlit** organizado em **Visão Geral**, **Telemetria** (`Passos`, `Sono`, `Clima`) e **Dados & Conexões**, com `QuickLogDrawer`, gráficos **Plotly** e monitor do **HC Webhook**.
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
 - `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.1.3`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0` até `v1.1.5`).
 - `render.yaml`: Blueprint pronto para deploy da API FastAPI no Render (tier gratuito).
 - `.streamlit/secrets.toml.example`: Modelo de variáveis para o Streamlit Community Cloud.
 
