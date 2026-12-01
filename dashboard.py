@@ -1,4 +1,4 @@
-"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.6)."""
+"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.7)."""
 
 from __future__ import annotations
 
@@ -101,6 +101,17 @@ def _reindex_daily_gaps(df: pd.DataFrame, date_col: str) -> pd.DataFrame:
     full_range = pd.date_range(work[date_col].min(), work[date_col].max(), freq="D")
     work = work.set_index(date_col).reindex(full_range).rename_axis(date_col).reset_index()
     return work
+
+
+def _status_kind_from_label(label: str) -> str:
+    low = clean_status_text(label).lower()
+    if any(k in low for k in ("baixo estresse", "confort", "ótimo", "otimo", "ideal", "equilibrad", "meta", "bom", "favor")):
+        return "positive"
+    if any(k in low for k in ("atenç", "atenc", "sobrec", "alta", "alto", "crít", "crit", "estresse", "alerta", "elevad", "ruim")):
+        return "negative"
+    if any(k in low for k in ("moderad", "baixo", "destrein", "ajuste")):
+        return "warning"
+    return "neutral"
 
 
 def _build_unified_daily_df(
@@ -213,6 +224,7 @@ def _select_hero_narrative(
     if candidates:
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, eyebrow, plain, emph, sub, m_lbl, m_val, s_lbl, p_days = candidates[0]
+        kind = "positive" if m_val.startswith("+") else ("negative" if m_val.startswith("-") else "neutral")
         return {
             "eyebrow": eyebrow,
             "headline_plain": plain,
@@ -221,7 +233,7 @@ def _select_hero_narrative(
             "metric_label": m_lbl,
             "metric_value": m_val,
             "status_label": s_lbl,
-            "status_kind": "neutral",
+            "status_kind": kind,
             "paired_days": p_days,
         }
 
@@ -246,7 +258,7 @@ def _select_hero_narrative(
             "metric_label": "BASELINE",
             "metric_value": f"{max_paired}/7",
             "status_label": "Calibrando",
-            "status_kind": "neutral",
+            "status_kind": "warning",
             "paired_days": max_paired,
         }
 
@@ -602,8 +614,10 @@ def _render_overview_tab(
                 reference_label=ref_lbl,
                 ref_marker_pct=ref_marker,
                 spark_values=spark_st,
-                subtitle=f"7 dias: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km · {clean_status_text(steps_sum.get('status_label', ''))}".replace(",", "."),
+                subtitle=f"7 dias: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km".replace(",", "."),
                 score_badge=score_badge,
+                status_label=steps_sum.get("status_label", ""),
+                status_kind=_status_kind_from_label(steps_sum.get("status_label", "")),
                 theme_name=theme_name,
             )
         else:
@@ -634,6 +648,10 @@ def _render_overview_tab(
                     if base_sl
                     else None
                 )
+            sleep_status_lbl = sleep_sum.get("status_label", "")
+            sleep_status_kind = _status_kind_from_label(sleep_status_lbl)
+            if sleep_status_kind == "neutral" and score_val is not None:
+                sleep_status_kind = "positive" if score_val >= 75 else ("warning" if score_val >= 50 else "negative")
             scale_left = (
                 f"Score sono: {int(last_sleep_score)}/100"
                 if last_sleep_score is not None
@@ -650,8 +668,10 @@ def _render_overview_tab(
                 reference_label=ref_lbl,
                 ref_marker_pct=card_ref_marker,
                 spark_values=spark_sl,
-                subtitle=f"Dívida 7d: {debt_val:.1f}h · {clean_status_text(sleep_sum.get('status_label', ''))}",
+                subtitle=f"Dívida 7d: {debt_val:.1f}h",
                 score_badge=card_badge,
+                status_label=sleep_status_lbl,
+                status_kind=sleep_status_kind,
                 theme_name=theme_name,
             )
         else:
@@ -669,6 +689,11 @@ def _render_overview_tab(
             temp_str = f"{temp_c:.1f}°C" if temp_c is not None else "—"
             aqi_str = f"AQI {aqi:.0f}" if aqi is not None else "AQI —"
             press_str = f"{press:.0f} hPa" if press is not None else "—"
+            weather_status_lbl = weather_sum.get("status_label", "")
+            if stress is not None:
+                climate_status_kind = "positive" if float(stress) <= 35 else ("warning" if float(stress) <= 65 else "negative")
+            else:
+                climate_status_kind = _status_kind_from_label(weather_status_lbl)
             render_metric_card(
                 color_key="climate",
                 label="CLIMA",
@@ -681,6 +706,8 @@ def _render_overview_tab(
                 spark_values=spark_cl,
                 subtitle=f"{weather_sum.get('location_name', 'Local')} · {aqi_str} · {press_str}",
                 score_badge=temp_str,
+                status_label=weather_status_lbl,
+                status_kind=climate_status_kind,
                 theme_name=theme_name,
             )
         else:
