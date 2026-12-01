@@ -100,9 +100,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Monitor de Desempenho & Saúde - API v1.1.2",
+    title="Monitor de Desempenho & Saúde - API v1.1.3",
     description="Webhook HTTP e API REST para Passos, Sono, Clima/Qualidade do Ar e HC Webhook Android.",
-    version="1.1.2",
+    version="1.1.3",
     lifespan=lifespan,
 )
 
@@ -132,7 +132,7 @@ def root_redirect() -> RedirectResponse:
 @app.get("/health")
 def health_check() -> dict:
     """Verifica disponibilidade da API e módulos ativos."""
-    return {"status": "ok", "version": "1.1.2", "modules": ["sleep", "steps", "weather", "hc_webhook"]}
+    return {"status": "ok", "version": "1.1.3", "modules": ["sleep", "steps", "weather", "hc_webhook"]}
 
 
 @app.post(

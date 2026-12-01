@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import sys
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -36,25 +37,42 @@ class Settings:
     AUTO_WEATHER_SYNC_HOURS: int
 
 
+def _get_env(key: str, default: str = "") -> str:
+    """Lê variável de ambiente ou fallback em st.secrets (Streamlit Cloud)."""
+    val = os.getenv(key)
+    if val is not None and val.strip() != "":
+        return val.strip()
+    if "streamlit" in sys.modules:
+        try:
+            st_mod = sys.modules["streamlit"]
+            if key in st_mod.secrets:
+                secret_val = str(st_mod.secrets[key]).strip()
+                if secret_val:
+                    return secret_val
+        except Exception:
+            pass
+    return default
+
+
 def get_settings() -> Settings:
     """Lê as configurações atuais do ambiente com valores padrão seguros."""
-    db_url = os.getenv("DATABASE_URL", "sqlite:///./data/fitness_monitor.db").strip()
+    db_url = _get_env("DATABASE_URL", "sqlite:///./data/fitness_monitor.db")
     if db_url.startswith("postgres://"):
         db_url = db_url.replace("postgres://", "postgresql://", 1)
     _ensure_sqlite_dir(db_url)
 
     return Settings(
         DATABASE_URL=db_url,
-        WEBHOOK_API_KEY=os.getenv("WEBHOOK_API_KEY", "").strip(),
-        SLEEP_TARGET_HOURS=float(os.getenv("SLEEP_TARGET_HOURS", "8.0")),
-        STEPS_TARGET=int(os.getenv("STEPS_TARGET", "10000")),
-        TIMEZONE=os.getenv("TIMEZONE", "America/Sao_Paulo").strip() or "America/Sao_Paulo",
-        DEFAULT_LOCATION_NAME=os.getenv("DEFAULT_LOCATION_NAME", "Florianópolis").strip()
+        WEBHOOK_API_KEY=_get_env("WEBHOOK_API_KEY", ""),
+        SLEEP_TARGET_HOURS=float(_get_env("SLEEP_TARGET_HOURS", "8.0")),
+        STEPS_TARGET=int(_get_env("STEPS_TARGET", "10000")),
+        TIMEZONE=_get_env("TIMEZONE", "America/Sao_Paulo") or "America/Sao_Paulo",
+        DEFAULT_LOCATION_NAME=_get_env("DEFAULT_LOCATION_NAME", "Florianópolis")
         or "Florianópolis",
-        DEFAULT_LAT=float(os.getenv("DEFAULT_LAT", "-27.6775")),
-        DEFAULT_LON=float(os.getenv("DEFAULT_LON", "-48.4828")),
-        PUBLIC_API_URL=os.getenv("PUBLIC_API_URL", "").strip().rstrip("/"),
-        AUTO_WEATHER_SYNC_HOURS=int(os.getenv("AUTO_WEATHER_SYNC_HOURS", "0")),
+        DEFAULT_LAT=float(_get_env("DEFAULT_LAT", "-27.6775")),
+        DEFAULT_LON=float(_get_env("DEFAULT_LON", "-48.4828")),
+        PUBLIC_API_URL=_get_env("PUBLIC_API_URL", "").rstrip("/"),
+        AUTO_WEATHER_SYNC_HOURS=int(_get_env("AUTO_WEATHER_SYNC_HOURS", "0")),
     )
 
 

@@ -746,7 +746,7 @@ def plot_env_health_scatter(
 # --- Sidebar ---
 with st.sidebar:
     st.title("🏃 Monitor Fit")
-    st.caption("v1.1.2 — Passos, Sono, Clima & Nuvem 24/7")
+    st.caption("v1.1.3 — Passos, Sono, Clima & Stack Gratuita")
 
     target_steps = st.slider(
         "Meta diária de passos",
@@ -789,15 +789,16 @@ with st.sidebar:
     )
     st.divider()
     st.markdown(
-        "**Versão v1.1.2**\n"
+        "**Versão v1.1.3**\n"
         "- ✅ **v1.0.0**: Passos Diários (ACWR), Sono & Webhook Android\n"
         "- ✅ **v1.1.0**: Clima & Qualidade do Ar automáticos (Open-Meteo)\n"
         "- ✅ **v1.1.1**: Receptor automático **HC Webhook**\n"
-        "- ✅ **v1.1.2**: Deploy Nuvem (Postgres + Sync Clima 24/7 + Correção Cumulativa)\n"
+        "- ✅ **v1.1.2**: Correção Cumulativa & Sync Clima 24/7\n"
+        "- ✅ **v1.1.3**: Blueprint Render + Supabase + Streamlit Cloud\n"
         "- 🔜 **v1.2.0**: Check-in de Estresse, Hooper & Tags"
     )
 
-st.title("Monitor de Desempenho & Saúde — v1.1.2")
+st.title("Monitor de Desempenho & Saúde — v1.1.3")
 
 tab_steps, tab_relation, tab_weather, tab_sleep, tab_import, tab_mobile = st.tabs(
     [

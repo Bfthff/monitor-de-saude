@@ -281,3 +281,25 @@ def test_hc_webhook_query_param_api_key_auth(hc_client, monkeypatch):
 
     ok = hc_client.post("/api/v1/webhooks/hc-webhook?api_key=chave-nuvem-123", json={"ping": True})
     assert ok.status_code == 200
+
+
+def test_supabase_database_kwargs_and_config_env_fallback(monkeypatch):
+    from app.database import _build_engine_kwargs, _normalize_database_url
+
+    assert _normalize_database_url("postgres://u:p@host:5432/db").startswith("postgresql://")
+    assert _build_engine_kwargs("sqlite:///./data/test.db") == {
+        "connect_args": {"check_same_thread": False}
+    }
+    assert _build_engine_kwargs("postgresql://postgres.abc:pwd@aws-0-sa-east-1.pooler.supabase.com:5432/postgres") == {
+        "pool_pre_ping": True,
+        "connect_args": {"sslmode": "require"},
+    }
+    assert _build_engine_kwargs("postgresql://u:p@aws-0.pooler.supabase.com:5432/postgres?sslmode=verify-full") == {
+        "pool_pre_ping": True,
+    }
+
+    monkeypatch.setenv("PUBLIC_API_URL", "https://monitor-de-saude-api.onrender.com/")
+    monkeypatch.setenv("AUTO_WEATHER_SYNC_HOURS", "12")
+    cfg = config_module.get_settings()
+    assert cfg.PUBLIC_API_URL == "https://monitor-de-saude-api.onrender.com"
+    assert cfg.AUTO_WEATHER_SYNC_HOURS == 12

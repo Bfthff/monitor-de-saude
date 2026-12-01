@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.3] - 2026-11-30
+### Adicionado
+- **Stack 100% Gratuita na Nuvem (Supabase + Render + Streamlit Community Cloud)**:
+  - Adicionado `render.yaml` (Blueprint para deploy automático da API FastAPI no plano gratuito do Render).
+  - Adicionado `.streamlit/secrets.toml.example` e suporte nativo a `st.secrets` em `app/config.py`.
+  - Adicionado `sslmode="require"` automático para URLs do **Supabase** em `app/database.py` (`_build_engine_kwargs`).
+  - Atualizado `.gitignore` para proteger `.streamlit/secrets.toml` e adicionado guia completo no `README.md`.
+
 ## [v1.1.2] - 2026-11-30
 ### Adicionado e Corrigido
 - **Pronto para Nuvem 24/7 (Railway + PostgreSQL)**:
