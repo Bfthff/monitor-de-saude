@@ -2,6 +2,11 @@
 __pycache__/
 .pytest_cache/
 .env
+.env.*
+!.env.example
 .streamlit/secrets.toml
 data/*.db
 *.pyc
+*.pem
+*.key
+*.secret

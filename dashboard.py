@@ -1,4 +1,4 @@
-"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.9)."""
+"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.10)."""
 
 from __future__ import annotations
 
@@ -1094,7 +1094,7 @@ def _render_data_connections_page() -> None:
         st.markdown('<div class="ds-section-title">ENDPOINT HEALTH CONNECT WEBHOOK</div>', unsafe_allow_html=True)
         api_base = settings.PUBLIC_API_URL or "http://localhost:8000"
         key_preview = f"{settings.WEBHOOK_API_KEY[:4]}••••" if settings.WEBHOOK_API_KEY else "desativada (dev)"
-        st.code(f"POST {api_base.rstrip('/')}/api/v1/hc-webhook\nHeader: X-API-Key: {key_preview}", language="text")
+        st.code(f"POST {api_base.rstrip('/')}/api/v1/webhooks/hc-webhook\nHeader: X-API-Key: {key_preview}", language="text")
 
         with st.expander("Testar payload JSON"):
             sample_payload = {
