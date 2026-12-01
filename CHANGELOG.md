@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.10] - 2026-12-01
+### Modificado & Corrigido
+- **Documentação Completa da Stack & Blindagem de Segredos (`.gitignore`, `.env.example`, `README.md`, `dashboard.py`)**:
+  - Adicionada seção detalhada **Stack Utilizada** no `README.md` cobrindo todas as camadas em produção (Samsung Health / Health Connect / HC Webhook, Open-Meteo, FastAPI + Render, PostgreSQL Supabase + SQLite local, Pandas/NumPy, Streamlit Community Cloud + Plotly + Design System `v1.1.9`, UptimeRobot e pytest).
+  - Reforçado `.gitignore` (`.env.*`, `!.env.example`, `*.pem`, `*.key`, `*.secret`) e atualizado `.env.example` para refletir Render / Supabase / Streamlit Cloud sem qualquer senha real.
+  - Corrigido o snippet de URL exibido em **Dados & Conexões → HC Webhook** no `dashboard.py` para `/api/v1/webhooks/hc-webhook` (rota oficial de `app/api.py`).
+
 ## [v1.1.9] - 2026-12-01
 ### Corrigido
 - **Hotfix de Injeção CSS CommonMark, Símbolo `°` e Tags Curtas (`app/ui_theme.py`, `dashboard.py`)**:

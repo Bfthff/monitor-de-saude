@@ -1,8 +1,17 @@
-# Monitor de Saúde e Desempenho (v1.1.9)
+# Monitor de Saúde e Desempenho (v1.1.10)
 
-Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
+Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**.
 
-Projetado para rodar localmente com **SQLite** e migrar sem alterações de código para **PostgreSQL (Supabase / Neon)** apenas configurando `DATABASE_URL` no `.env`.
+Projetado para rodar localmente com **SQLite** e operar na nuvem 100% gratuita com **PostgreSQL (Supabase)**, API **FastAPI (Render)** e painel **Streamlit Community Cloud** sem exposição de senhas no repositório (credenciais gerenciadas via `.env` local ou `Secrets` dos provedores).
+
+## Stack Utilizada
+
+- **Coleta Mobile & Fontes Externas**: **Samsung Health** → **Health Connect (Android)** → **HC Webhook** (sincronização automática via HTTP POST), importação de CSV/JSON e **Open-Meteo** (Clima + Qualidade do Ar / AQI).
+- **Backend & API**: **Python 3.12+**, **FastAPI**, **Uvicorn**, **SQLAlchemy 2.0**, **Pydantic v2**, **httpx**, **psycopg[binary]** / **psycopg2-binary** — hospedagem contínua no **Render** (tier gratuito via `render.yaml`).
+- **Banco de Dados**: **PostgreSQL** gerenciado no **Supabase** (Session Pooler com `sslmode=require` automático em `app/database.py`) e **SQLite** local para desenvolvimento e testes.
+- **Analytics & Modelagem**: **Pandas** e **NumPy** (EWMA 7d/28d, ACWR de passos, Prontidão Diária, dívida de sono 7d, baselines autonômicas de HRV/FC de repouso, variação barométrica 24h, índice ambiental `0–100` e matriz de correlações Pearson `6×6`).
+- **Frontend & Visualização**: **Streamlit (`>=1.40`)** no **Streamlit Community Cloud**, **Plotly**, Design System industrial (`Barlow Condensed`, `Barlow`, `IBM Plex Mono`, gradiente Dark/Light, `SummaryStrip`, `MetricCard`, `CorrelationMatrix`, `QuickLogDrawer`) em 3 páginas (**Visão Geral**, **Telemetria**, **Dados & Conexões**).
+- **Disponibilidade, Versionamento & Testes**: **UptimeRobot** (`/health` anti-hibernação para o serviço gratuito do Render), **GitHub** (SemVer + deploy contínuo em `main`) e **pytest** (21 testes automatizados).
 
 ## Estrutura do Projeto
 
@@ -21,7 +30,7 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 - `dashboard.py`: Painel em **Streamlit** separado em 3 páginas (**Visão Geral**, **Telemetria**, **Dados & Conexões**), com `QuickLogDrawer`, gráficos **Plotly** e monitor do **HC Webhook**.
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
 - `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0` até `v1.1.9`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0` até `v1.1.10`).
 - `render.yaml`: Blueprint pronto para deploy da API FastAPI no Render (tier gratuito).
 - `.streamlit/secrets.toml.example`: Modelo de variáveis para o Streamlit Community Cloud.
 
@@ -90,7 +99,7 @@ python -m pytest -v
 3. **Dashboard (Streamlit Community Cloud):**
    - Em https://share.streamlit.io, clique em **New app**, selecione `Bfthff/monitor-de-saude`, branch `main` e arquivo `dashboard.py`.
    - Em **Advanced settings → Secrets**, cole o conteúdo de `.streamlit/secrets.toml.example` preenchido com `DATABASE_URL`, `PUBLIC_API_URL` e `WEBHOOK_API_KEY`.
-   - Abra a aba **📲 Conectar Celular Android** do dashboard publicado e copie a URL pronta com `?api_key=...` para o app **HC Webhook**.
+   - Abra a página **Dados & Conexões → HC Webhook** do dashboard publicado para conferir o endpoint ativo (`/api/v1/webhooks/hc-webhook`) e testar payloads.
 
 ## Roadmap Evolutivo (Próximas Versões)
 
