@@ -2,6 +2,12 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.7] - 2026-12-01
+### Modificado
+- **Restauração das Cores Semânticas com Pontuações Objetivas (`app/ui_theme.py`, `dashboard.py`)**:
+  - Restaurado o uso de verde (`positive`), âmbar (`warning`) e vermelho (`negative`) nas barras de pontuação, badges de status dos cards (`PASSOS`, `SONO`, `CLIMA`), pill do `HeroInsightCard` e células da `CorrelationMatrix` 6×6 (`+` verde / `-` vermelho).
+  - Mantida integralmente a linguagem factual da `v1.1.6` no estilo Garmin (sem "You vs. You" ou "% vs. você").
+
 ## [v1.1.6] - 2026-12-01
 ### Modificado
 - **Pontuações e Escalas Objetivas estilo Garmin (`app/ui_theme.py`, `dashboard.py`)**:

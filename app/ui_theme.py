@@ -1,4 +1,4 @@
-"""Design System v1.1.6 — Telemetria Biométrica & Pontuações Objetivas."""
+"""Design System v1.1.7 — Telemetria Biométrica & Pontuações Objetivas."""
 
 from __future__ import annotations
 
@@ -832,9 +832,9 @@ def render_hero_insight_card(
             '</div>'
         )
     else:
-        if status_kind in ("steps", "sleep", "climate", "nutrition"):
-            badge_color = t[status_kind]
-            badge_style = f"color:{badge_color};background:var(--bg-elevated);border:1px solid {badge_color};"
+        status_color = t.get(status_kind, t["neutral"])
+        if status_kind in ("positive", "warning", "negative", "steps", "sleep", "climate", "nutrition"):
+            badge_style = f"color:{status_color};background:rgba(128,128,128,0.12);border:1px solid {status_color};"
         else:
             badge_style = "color:var(--text-primary);background:var(--bg-elevated);border:1px solid var(--border-strong);"
         right_panel = (
@@ -874,11 +874,13 @@ def render_metric_card(
     subtitle: str = "",
     score_badge: str = "",
     status_label: str = "",
+    status_kind: str = "neutral",
     theme_name: str = "dark",
 ) -> None:
-    """Render objective Garmin-style MetricCard with categorical dot, score/scale track, and gap-safe sparkline."""
+    """Render objective Garmin-style MetricCard with categorical dot, semantic score track, and gap-safe sparkline."""
     t = get_theme(theme_name)
     cat_color = t.get(color_key, t["brand_accent"])
+    fill_color = t[status_kind] if status_kind in ("positive", "warning", "negative") else cat_color
 
     fill_pct = 0.0 if bar_pct is None or math.isnan(bar_pct) else max(0.0, min(100.0, float(bar_pct)))
 
@@ -889,9 +891,10 @@ def render_metric_card(
             f'border:1px solid var(--border-strong);">{html.escape(clean_status_text(score_badge))}</span>'
         )
     if status_label:
+        sc = t.get(status_kind, t["neutral"])
         badge_parts.append(
-            '<span class="ds-badge" style="color:var(--text-secondary);background:transparent;'
-            f'border:1px solid var(--border-subtle);">{html.escape(clean_status_text(status_label))}</span>'
+            f'<span class="ds-badge" style="color:{sc};background:rgba(128,128,128,0.10);'
+            f'border:1px solid {sc};">{html.escape(clean_status_text(status_label))}</span>'
         )
     badge_html = f'<span style="display:inline-flex;gap:0.35rem;flex-wrap:wrap;justify-content:flex-end;">{"".join(badge_parts)}</span>'
 
@@ -917,7 +920,7 @@ def render_metric_card(
         f'<span style="color:var(--text-muted);">{html.escape(reference_label)}</span>'
         '</div>'
         '<div class="ds-raia-track">'
-        f'<div class="ds-raia-fill" style="width:{fill_pct:.1f}%;background:{cat_color};"></div>'
+        f'<div class="ds-raia-fill" style="width:{fill_pct:.1f}%;background:{fill_color};"></div>'
         f'{marker_html}'
         '</div>'
         f'{spark_svg}'
@@ -1009,7 +1012,7 @@ def render_correlation_matrix(
                 )
             else:
                 alpha = round(0.10 + min(0.45, abs(r_val) * 0.45), 2)
-                rgb = t["climate_rgb"] if r_val >= 0 else t["sleep_rgb"]
+                rgb = t["positive_rgb"] if r_val >= 0 else t["negative_rgb"]
                 arrow = "+" if r_val >= 0 else ""
                 parts.append(
                     f'<div class="ds-matrix-cell" style="background:rgba({rgb},{alpha});border:{border_style};color:{t["text_primary"]};" '
