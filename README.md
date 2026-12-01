@@ -1,4 +1,4 @@
-# Monitor de Saúde e Desempenho (v1.1.8)
+# Monitor de Saúde e Desempenho (v1.1.9)
 
 Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
@@ -21,7 +21,7 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 - `dashboard.py`: Painel em **Streamlit** separado em 3 páginas (**Visão Geral**, **Telemetria**, **Dados & Conexões**), com `QuickLogDrawer`, gráficos **Plotly** e monitor do **HC Webhook**.
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
 - `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0` até `v1.1.8`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0` até `v1.1.9`).
 - `render.yaml`: Blueprint pronto para deploy da API FastAPI no Render (tier gratuito).
 - `.streamlit/secrets.toml.example`: Modelo de variáveis para o Streamlit Community Cloud.
 

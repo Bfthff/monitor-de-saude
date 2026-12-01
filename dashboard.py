@@ -1,4 +1,4 @@
-"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.8)."""
+"""Monitor de Saúde e Desempenho — Frontend Streamlit (Design System v1.1.9)."""
 
 from __future__ import annotations
 
@@ -121,6 +121,47 @@ def _status_kind_from_label(label: str) -> str:
     return "neutral"
 
 
+def _compact_status_tag(label: str, domain: str = "") -> str:
+    """Convert verbose analytics status labels into crisp 1-word Garmin-style tags."""
+    cleaned = clean_status_text(label)
+    if not cleaned:
+        return "—"
+    low = cleaned.lower()
+
+    if domain == "sleep":
+        if any(k in low for k in ("ótimo", "otimo", "pronto", "intenso", "ideal")):
+            return "ALTA"
+        if any(k in low for k in ("bom", "boa", "adequado", "estável", "estavel")):
+            return "BOA"
+        if any(k in low for k in ("moderad", "ajuste", "leve")):
+            return "MODERADA"
+        if any(k in low for k in ("baixo", "baixa", "atenç", "atenc", "fadiga", "crít", "crit", "alerta")):
+            return "BAIXA"
+
+    if domain == "steps":
+        if any(k in low for k in ("equilibrad", "sweet spot", "ideal", "ótimo", "otimo", "meta")):
+            return "IDEAL"
+        if any(k in low for k in ("sobrec", "alto", "alta", "atenç", "atenc", "alerta")):
+            return "SOBRECARGA"
+        if "moderad" in low:
+            return "MODERADA"
+        if any(k in low for k in ("baixo", "baixa", "destrein")):
+            return "BAIXA"
+
+    if domain == "climate":
+        if any(k in low for k in ("baixo estresse", "confort", "ideal", "favor")):
+            return "CONFORTÁVEL"
+        if "moderad" in low:
+            return "MODERADO"
+        if any(k in low for k in ("crít", "crit", "extremo", "alerta")):
+            return "CRÍTICO"
+        if any(k in low for k in ("alto", "alta", "elevad", "atenç", "atenc", "estresse")):
+            return "ELEVADO"
+
+    words = cleaned.split()
+    return " ".join(words[:2]).upper()
+
+
 def _build_unified_daily_df(
     steps_df: pd.DataFrame,
     sleep_df: pd.DataFrame,
@@ -235,7 +276,7 @@ def _build_summary_strip_items(
             "label": "PRONTIDÃO",
             "value": f"{readiness:.0f}" if readiness is not None else "—",
             "unit": "/100",
-            "tag": clean_status_text(sleep_lbl) or "SEM DADOS",
+            "tag": _compact_status_tag(sleep_lbl, "sleep") if sleep_lbl else "SEM DADOS",
             "status_kind": sleep_kind,
             "dot_color": t["sleep"],
         },
@@ -243,7 +284,7 @@ def _build_summary_strip_items(
             "label": "CARGA (ACWR)",
             "value": f"{acwr:.2f}" if acwr is not None else "—",
             "unit": "RAZÃO",
-            "tag": clean_status_text(steps_lbl) or "SEM DADOS",
+            "tag": _compact_status_tag(steps_lbl, "steps") if steps_lbl else "SEM DADOS",
             "status_kind": steps_kind,
             "dot_color": t["steps"],
         },
@@ -612,7 +653,7 @@ def _render_overview_page(
                 spark_values=spark_st,
                 subtitle=f"7d: {int(steps_sum.get('rolling_steps_7d', 0)):,} passos · {steps_sum.get('rolling_km_7d', 0.0):.1f} km".replace(",", "."),
                 score_badge=score_badge,
-                status_label=steps_sum.get("status_label", ""),
+                status_label=_compact_status_tag(steps_sum.get("status_label", ""), "steps"),
                 status_kind=_status_kind_from_label(steps_sum.get("status_label", "")),
                 theme_name=theme_name,
             )
@@ -666,7 +707,7 @@ def _render_overview_page(
                 spark_values=spark_sl,
                 subtitle=f"Dívida 7d: {debt_val:.1f}h",
                 score_badge=card_badge,
-                status_label=sleep_status_lbl,
+                status_label=_compact_status_tag(sleep_status_lbl, "sleep"),
                 status_kind=sleep_status_kind,
                 theme_name=theme_name,
             )
@@ -702,7 +743,7 @@ def _render_overview_page(
                 spark_values=spark_cl,
                 subtitle=f"{weather_sum.get('location_name', 'Local')} · {aqi_str} · {press_str}",
                 score_badge=temp_str,
-                status_label=weather_status_lbl,
+                status_label=_compact_status_tag(weather_status_lbl, "climate"),
                 status_kind=climate_status_kind,
                 theme_name=theme_name,
             )

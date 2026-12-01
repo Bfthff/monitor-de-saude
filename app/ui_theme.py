@@ -1,4 +1,4 @@
-"""Design System v1.1.8 — Telemetria Industrial & Pontuações Objetivas."""
+"""Design System v1.1.9 — Telemetria Industrial & Pontuações Objetivas."""
 
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ VARIABLES_META: dict[str, dict[str, str]] = {
 
 VARIABLE_ORDER: list[str] = ["PAS", "SON", "ALC", "CLI", "ALI", "PES"]
 
-_NOISE_PATTERN = re.compile(r"[^\w\sÀ-ÿ/%+\-.,:()·↗↘→]+", re.UNICODE)
+_NOISE_PATTERN = re.compile(r"[^\w\sÀ-ÿ°/%+\-.,:()·↗↘→]+", re.UNICODE)
 
 
 def get_theme(theme_name: str | None = None) -> dict[str, str]:
@@ -190,8 +190,8 @@ def _safe_float(val: Any) -> float | None:
     return fval
 
 
-def inject_design_system_css(theme_name: str = "dark") -> None:
-    """Inject typography, design tokens, utility patterns, and Streamlit overrides."""
+def build_design_system_style_block(theme_name: str = "dark") -> str:
+    """Build a compact <style> block with zero blank lines for CommonMark HTML safety."""
     t = get_theme(theme_name)
     grain_svg = (
         "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E"
@@ -199,11 +199,7 @@ def inject_design_system_css(theme_name: str = "dark") -> None:
         "%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")"
     )
 
-    css = f"""
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
+    raw_css = f"""
 :root {{
     --bg-canvas: {t['bg_canvas']};
     --bg-surface: {t['bg_surface']};
@@ -237,6 +233,7 @@ def inject_design_system_css(theme_name: str = "dark") -> None:
 }}
 
 html, body, .stApp, [data-testid="stAppViewContainer"] {{
+    background-color: var(--bg-canvas) !important;
     background: {t['bg_gradient']} !important;
     background-attachment: fixed !important;
     color: var(--text-primary) !important;
@@ -795,9 +792,21 @@ h1, h2, h3, h4 {{
     text-align: center;
     margin: 0.75rem 0;
 }}
-</style>
 """
-    st.markdown(css, unsafe_allow_html=True)
+    compact_css = "\n".join(line.strip() for line in raw_css.splitlines() if line.strip())
+    return f"<style>\n{compact_css}\n</style>"
+
+
+def inject_design_system_css(theme_name: str = "dark") -> None:
+    """Inject Google Fonts <link> and <style> CSS separately so CommonMark never leaks CSS text."""
+    fonts_link = (
+        '<link rel="preconnect" href="https://fonts.googleapis.com">'
+        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+        '<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800'
+        '&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">'
+    )
+    st.markdown(fonts_link, unsafe_allow_html=True)
+    st.markdown(build_design_system_style_block(theme_name), unsafe_allow_html=True)
 
 
 def build_sparkline_svg(

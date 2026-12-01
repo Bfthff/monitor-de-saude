@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.9] - 2026-12-01
+### Corrigido
+- **Hotfix de Injeção CSS CommonMark, Símbolo `°` e Tags Curtas (`app/ui_theme.py`, `dashboard.py`)**:
+  - Corrigido vazamento do bloco `<style>` como texto na tela ao separar as tags `<link>` do Google Fonts em chamada independente e compactar todo o CSS sem linhas em branco (`build_design_system_style_block`), restaurando integralmente os grids `.ds-summary-strip`, `.ds-card` e `.ds-matrix-grid` bem como o gradiente de fundo.
+  - Adicionado `°` em `_NOISE_PATTERN` de `clean_status_text` para preservar a formatação de temperatura (`23.4°C`) nas badges.
+  - Adicionado `_compact_status_tag` para transformar rótulos extensos em tags curtas estilo Garmin (`ALTA`, `IDEAL`, `MODERADO`, `CONFORTÁVEL`, `SOBRECARGA`).
+
 ## [v1.1.8] - 2026-12-01
 ### Modificado
 - **Tipografia Técnica, Gradiente de Fundo e Separação em 3 Páginas (`app/ui_theme.py`, `dashboard.py`)**:
