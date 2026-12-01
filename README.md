@@ -1,4 +1,4 @@
-# Monitor de Saúde e Desempenho (v1.1.2)
+# Monitor de Saúde e Desempenho (v1.1.3)
 
 Este projeto é uma pipeline local e modular em Python para coleta, modelagem temporal (EWMA 7d/28d, ACWR de passos, dívida de sono, baselines de HRV/FC de repouso e índice de estresse térmico/ambiental) e visualização integrada dos seus **Passos Diários Reais**, **Sono / Recuperação** e **Clima & Qualidade do Ar** via **Samsung Health / Health Connect / HC Webhook (Android)** e **Open-Meteo**. A ideia é poder visualizar melhor os dados que o app nativo não fornece, como pontuação de sono ao longo do tempo, média global e carga de passos, impacto do clima/pressão e correlações entre atividade diária e recuperação.
 
@@ -20,7 +20,9 @@ Projetado para rodar localmente com **SQLite** e migrar sem alterações de cód
 - `dashboard.py`: Painel interativo em **Streamlit** (6 abas com gráficos **Plotly**, sincronização de clima em 1 clique, entrada rápida de passos/sono, importador Samsung Health e monitor ao vivo do **HC Webhook**).
 - `run.py`: Lançador unificado que sobe a API FastAPI e o Dashboard Streamlit juntos.
 - `tests/`: Testes automatizados com `pytest` (`test_sleep_pipeline.py`, `test_weather_pipeline.py` e `test_hc_webhook.py`).
-- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.1.2`).
+- `CHANGELOG.md`: Histórico detalhado das releases (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.1.3`).
+- `render.yaml`: Blueprint pronto para deploy da API FastAPI no Render (tier gratuito).
+- `.streamlit/secrets.toml.example`: Modelo de variáveis para o Streamlit Community Cloud.
 
 ## Como Executar Localmente
 
@@ -73,6 +75,21 @@ python -m pytest -v
 - `POST /api/v1/weather/sync` — Sincroniza histórico recente + hoje de clima e qualidade do ar via Open-Meteo.
 - `GET /api/v1/weather/summary` — Resumo ambiental com índice de estresse térmico e variação barométrica 24h.
 - `GET /api/v1/analytics/environment-health` — Cruzamento entre clima/AQI/pressão, passos do dia e sono seguinte.
+
+## Deploy 100% Gratuito na Nuvem (Supabase + Render + Streamlit Cloud)
+
+1. **Banco de Dados (Supabase PostgreSQL):**
+   - Crie um projeto gratuito em https://supabase.com/dashboard.
+   - Em **Connect → Session Pooler**, copie a URI (`postgresql://postgres.xxx:SUA_SENHA@aws-0-...pooler.supabase.com:5432/postgres`).
+2. **API / Webhook (Render):**
+   - Em https://dashboard.render.com, clique em **New + → Blueprint**, conecte o repositório `Bfthff/monitor-de-saude` (o arquivo `render.yaml` já configura tudo).
+   - Cole a URI do Supabase em `DATABASE_URL` quando solicitado.
+   - Após o deploy, copie a URL gerada (ex: `https://monitor-de-saude-api.onrender.com`) e o valor de `WEBHOOK_API_KEY` em **Environment**.
+   - *(Dica anti-hibernação opcional)*: crie um monitor gratuito em https://uptimerobot.com apontando para `https://SUA_API.onrender.com/health` a cada 10 minutos para manter a API sempre acordada para o HC Webhook.
+3. **Dashboard (Streamlit Community Cloud):**
+   - Em https://share.streamlit.io, clique em **New app**, selecione `Bfthff/monitor-de-saude`, branch `main` e arquivo `dashboard.py`.
+   - Em **Advanced settings → Secrets**, cole o conteúdo de `.streamlit/secrets.toml.example` preenchido com `DATABASE_URL`, `PUBLIC_API_URL` e `WEBHOOK_API_KEY`.
+   - Abra a aba **📲 Conectar Celular Android** do dashboard publicado e copie a URL pronta com `?api_key=...` para o app **HC Webhook**.
 
 ## Roadmap Evolutivo (Próximas Versões)
 

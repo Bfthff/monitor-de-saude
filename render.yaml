@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: monitor-de-saude-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL
+        sync: false
+      - key: WEBHOOK_API_KEY
+        generateValue: true
+      - key: TIMEZONE
+        value: America/Sao_Paulo
+      - key: DEFAULT_LOCATION_NAME
+        value: Florianópolis
+      - key: DEFAULT_LAT
+        value: "-27.6775"
+      - key: DEFAULT_LON
+        value: "-48.4828"
+      - key: AUTO_WEATHER_SYNC_HOURS
+        value: "12"
