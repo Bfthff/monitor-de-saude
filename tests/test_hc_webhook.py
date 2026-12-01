@@ -284,9 +284,20 @@ def test_hc_webhook_query_param_api_key_auth(hc_client, monkeypatch):
 
 
 def test_supabase_database_kwargs_and_config_env_fallback(monkeypatch):
+    from sqlalchemy.engine.url import make_url
     from app.database import _build_engine_kwargs, _normalize_database_url
 
     assert _normalize_database_url("postgres://u:p@host:5432/db").startswith("postgresql://")
+
+    # Senha com caracteres especiais (@, #, :, /) e prefixo psql colado por engano
+    dirty_url = "psql 'postgresql://postgres.proj:Minha@Senha#1:2/3@aws-0-sa-east-1.pooler.supabase.com:5432/postgres'"
+    normalized = _normalize_database_url(dirty_url)
+    parsed = make_url(normalized)
+    assert parsed.username == "postgres.proj"
+    assert parsed.password == "Minha@Senha#1:2/3"
+    assert parsed.host == "aws-0-sa-east-1.pooler.supabase.com"
+    assert parsed.port == 5432
+    assert parsed.database == "postgres"
     assert _build_engine_kwargs("sqlite:///./data/test.db") == {
         "connect_args": {"check_same_thread": False}
     }

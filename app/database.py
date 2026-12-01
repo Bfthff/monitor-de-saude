@@ -1,6 +1,7 @@
 """Configuração de engine, sessão e inicialização do banco de dados."""
 
 from collections.abc import Generator
+from urllib.parse import quote, unquote
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -8,10 +9,29 @@ from app.config import settings
 
 
 def _normalize_database_url(url: str) -> str:
-    """Converte prefixo postgres:// legado para postgresql:// compatível com SQLAlchemy 2."""
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql://", 1)
-    return url
+    """Sanitiza DATABASE_URL, converte postgres:// e aplica URL-encoding seguro na senha."""
+    cleaned = (url or "").strip().strip("\"'`")
+    for scheme in ("postgresql://", "postgres://"):
+        if scheme in cleaned:
+            cleaned = cleaned[cleaned.index(scheme) :].strip().strip("\"'`")
+            break
+
+    if cleaned.startswith("postgres://"):
+        cleaned = cleaned.replace("postgres://", "postgresql://", 1)
+
+    if cleaned.startswith("postgresql://"):
+        rest = cleaned.removeprefix("postgresql://")
+        if "@" in rest:
+            userinfo, hostpart = rest.rsplit("@", 1)
+            if ":" in userinfo:
+                user, password = userinfo.split(":", 1)
+                enc_user = quote(unquote(user), safe="._-")
+                enc_pass = quote(unquote(password), safe="")
+                return f"postgresql://{enc_user}:{enc_pass}@{hostpart}"
+            enc_user = quote(unquote(userinfo), safe="._-")
+            return f"postgresql://{enc_user}@{hostpart}"
+
+    return cleaned
 
 
 def _build_engine_kwargs(url: str) -> dict:
