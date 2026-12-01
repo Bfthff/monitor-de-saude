@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis deste projeto seguem o padrão **Semantic Versioning** (`MAJOR.MINOR.PATCH`).
 
+## [v1.1.5] - 2026-12-01
+### Modificado
+- **Design System *Performance Atlética Editorial & Telemetria Industrial ("You vs. You")* (`design_system_monitor_fit.md`, `app/ui_theme.py`, `dashboard.py`, `.streamlit/config.toml`)**:
+  - Aplicados tokens oficiais de superfície e tipografia (`Barlow Condensed`, `Instrument Serif`, `Plus Jakarta Sans`, `JetBrains Mono`) com números tabulares obrigatórios (`tabular-nums lining-nums`) e alternância dinâmica **Dark (`#0B0D0F`) / Light (`#F4F2ED`)** no `ControlBar`.
+  - Nova tela **Visão Geral** em Bento Grid: `HeroInsightCard` com aura radial sutil e estado de calibração (`n < 7`), 3 `MetricCard`s com raia comparativa *You vs. You* e sparklines com quebra em dias faltantes (`NaN`), gráfico `CorrelationChart` (`Temporal` / `Dispersão` com máximo de 2 séries simultâneas) e `CorrelationMatrix` 6×6 com diagonal `.pattern-hatch` e guarda `n < 7`.
+  - Adicionado `QuickLogDrawer` (`@st.dialog`) acionado pelo botão `+ Registrar` e reindexação diária sem preenchimento de zeros nas séries temporais da aba **Telemetria**.
+
 ## [v1.1.4] - 2026-11-30
 ### Modificado
 - **Redesign Dark Mode Minimalista (`app/ui_theme.py`, `.streamlit/config.toml`, `dashboard.py`)**:
